@@ -1130,6 +1130,19 @@
             });
         }
 
+        function retryPendingLocalPhotos() {
+            if (!driveAccessToken || !driveFolderId) return;
+            Object.keys(entries).forEach(k => {
+                const e = entries[k];
+                if (e.photoHer && !e.photoHerDriveId && e.photoHer.startsWith('data:image')) {
+                    enqueuePhotoUpload(k, 'A', e.photoHer);
+                }
+                if (e.photoHim && !e.photoHimDriveId && e.photoHim.startsWith('data:image')) {
+                    enqueuePhotoUpload(k, 'B', e.photoHim);
+                }
+            });
+        }
+
         async function syncJsonWithDrive(direction = 'both') {
             if (!driveAccessToken || !driveFolderId || driveSyncing) return;
             driveSyncing = true;
@@ -1227,6 +1240,7 @@
                     updateDriveStatusUI('connected');
                     showToast('Connected to Google Drive ✓');
                     await syncJsonWithDrive('both');
+                    retryPendingLocalPhotos();
                 }
             });
             driveTokenClient.requestAccessToken({ prompt: 'consent' });
@@ -1260,6 +1274,8 @@
 
         function enqueuePhotoUpload(dateKey, role, dataUrl) {
             const slotKey = `${dateKey}_${role}`;
+            const alreadyQueued = bgUploadQueue.some(t => t.dateKey === dateKey && t.role === role);
+            if (alreadyQueued) return;
             uploadStatusBySlot[slotKey] = 'uploading';
             bgUploadQueue.push({ dateKey, role, dataUrl });
             updateBgUploadPill();
@@ -1295,7 +1311,7 @@
                     await syncJsonWithDrive('push');
                 }
 
-                uploadStatusBySlot[slotKey] = 'synced';
+                uploadStatusBySlot[slotKey] = uploadedId ? 'synced' : null;
                 if (activeDateKey === task.dateKey) renderDualPhotoSlots();
                 showToast(uploadedId ? `Uploaded ${getPhotoFileName(task.dateKey, task.role)} ✓` : 'Photo saved locally ✓');
             } catch (err) {
@@ -1735,6 +1751,7 @@
             }
 
             if (driveAccessToken && driveFolderId) {
+                retryPendingLocalPhotos();
                 syncJsonWithDrive('push');
             }
         }
@@ -2165,7 +2182,10 @@
             });
             document.getElementById('driveSignInBtn').addEventListener('click', signInWithGoogleDrive);
             document.getElementById('driveSignOutBtn').addEventListener('click', signOutGoogleDrive);
-            document.getElementById('driveSyncNowBtn').addEventListener('click', () => syncJsonWithDrive('both'));
+            document.getElementById('driveSyncNowBtn').addEventListener('click', () => {
+                retryPendingLocalPhotos();
+                syncJsonWithDrive('both');
+            });
 
             // Gallery & Lightbox
             document.getElementById('openGalleryBtn').addEventListener('click', () => {
