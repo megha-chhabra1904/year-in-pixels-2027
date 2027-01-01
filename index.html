@@ -77,15 +77,20 @@
 
         /* Special day & Next Meet markers */
         .special-ring {
-            box-shadow: inset 0 0 0 2px #f59e0b;
+            outline: 2.5px solid #f59e0b;
+            outline-offset: -1.5px;
+            z-index: 10;
         }
         .meet-ring {
-            box-shadow: inset 0 0 0 2px #ec4899, 0 0 10px rgba(236, 72, 153, 0.55);
+            outline: 2.5px solid #ec4899;
+            outline-offset: -1.5px;
+            z-index: 12;
+            box-shadow: 0 0 10px rgba(236, 72, 153, 0.55);
             animation: meetPulse 2.2s ease-in-out infinite;
         }
         @keyframes meetPulse {
-            0%, 100% { box-shadow: inset 0 0 0 2px #ec4899, 0 0 6px rgba(236, 72, 153, 0.45); }
-            50% { box-shadow: inset 0 0 0 2px #f472b6, 0 0 14px rgba(236, 72, 153, 0.8); }
+            0%, 100% { box-shadow: 0 0 6px rgba(236, 72, 153, 0.45); }
+            50% { box-shadow: 0 0 14px rgba(236, 72, 153, 0.85); }
         }
 
         /* Polaroid frame styling */
@@ -1682,7 +1687,11 @@
         }
 
         async function handlePhotoSelected(role, file) {
-            if (!file || activeRole !== role || !activeDateKey) return;
+            if (!file || !activeDateKey) return;
+            if (activeRole !== role) {
+                showToast(`Switch to ${role === 'A' ? settings.nameA : settings.nameB}'s side to upload their photo`, 'error');
+                return;
+            }
             try {
                 const compressed = await compressImageFile(file);
                 if (role === 'A') draftPhotoHer = compressed;
@@ -2101,11 +2110,19 @@
             });
             ['camInputA', 'fileInputA'].forEach(function (id) {
                 const el = document.getElementById(id);
-                if (el) el.addEventListener('change', function (e) { handlePhotoSelected('A', e.target.files[0]); });
+                if (el) el.addEventListener('change', function (e) {
+                    const file = e.target.files[0];
+                    if (file) handlePhotoSelected('A', file);
+                    e.target.value = '';
+                });
             });
             ['camInputB', 'fileInputB'].forEach(function (id) {
                 const el = document.getElementById(id);
-                if (el) el.addEventListener('change', function (e) { handlePhotoSelected('B', e.target.files[0]); });
+                if (el) el.addEventListener('change', function (e) {
+                    const file = e.target.files[0];
+                    if (file) handlePhotoSelected('B', file);
+                    e.target.value = '';
+                });
             });
             document.getElementById('removePhotoABtn').addEventListener('click', () => { if (activeRole === 'A') { draftPhotoHer = null; renderDualPhotoSlots(); } });
             document.getElementById('removePhotoBBtn').addEventListener('click', () => { if (activeRole === 'B') { draftPhotoHim = null; renderDualPhotoSlots(); } });
