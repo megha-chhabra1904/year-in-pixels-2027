@@ -1937,6 +1937,38 @@
             if (loadedAny) renderGallery();
         }
 
+        function renderWrapped() {
+            const period = document.getElementById('wrappedPeriodSelect').value;
+            const body = document.getElementById('wrappedBody');
+            const keys = Object.keys(entries).filter(k => period === 'year' || k.slice(5, 7) === period).sort();
+            const both = keys.filter(k => entries[k]?.moodA && entries[k]?.moodB);
+            const synced = both.filter(k => entries[k].moodA === entries[k].moodB);
+            const pct = both.length > 0 ? Math.round((synced.length / both.length) * 100) : 0;
+            const notes = keys.filter(k => entries[k]?.note).slice(-5).reverse();
+
+            body.innerHTML = `
+                <div class="rounded-2xl p-5 bg-gradient-to-br from-rose-500 via-amber-500 to-pink-500 text-white text-center space-y-1 shadow-md">
+                    <p class="text-xs uppercase tracking-wider font-semibold opacity-90">${period === 'year' ? 'Full Year 2027' : MONTH_NAMES[Number(period) - 1] + ' 2027'}</p>
+                    <p class="font-serif text-4xl font-bold">${pct}%</p>
+                    <p class="text-xs opacity-90">Mood Sync Score (${synced.length} / ${both.length} shared days)</p>
+                </div>
+                <div class="grid grid-cols-2 gap-3 text-center">
+                    <div class="rounded-2xl bg-stone-50 dark:bg-stone-800/60 p-3.5 border border-stone-200/70 dark:border-stone-700/60">
+                        <p class="text-xl font-bold font-serif">${keys.length}</p>
+                        <p class="text-[11px] text-stone-500 dark:text-stone-400">Days Logged</p>
+                    </div>
+                    <div class="rounded-2xl bg-stone-50 dark:bg-stone-800/60 p-3.5 border border-stone-200/70 dark:border-stone-700/60">
+                        <p class="text-xl font-bold font-serif">${computeCoupleStreak()}d</p>
+                        <p class="text-[11px] text-stone-500 dark:text-stone-400">Best Streak</p>
+                    </div>
+                </div>
+                <div class="space-y-2">
+                    <p class="text-xs font-semibold text-stone-700 dark:text-stone-200">Recent Highlighted Notes</p>
+                    ${notes.length ? notes.map(k => `<div class="p-3 rounded-xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200/60 dark:border-stone-700/60 text-xs"><span class="font-semibold text-rose-500">${formatPrettyDate(k)}:</span> ${entries[k].note}</div>`).join('') : '<p class="text-xs text-stone-400 italic">No notes written yet for this period.</p>'}
+                </div>
+            `;
+        }
+
         function downloadWrappedPng() {
             const canvas = document.createElement('canvas');
             canvas.width = 1080; canvas.height = 1350;
@@ -2072,8 +2104,23 @@
         // ============================================================
         function bindModalClose(id, btnId) {
             const m = document.getElementById(id);
-            if (btnId) document.getElementById(btnId).addEventListener('click', () => { m.classList.add('hidden'); m.classList.remove('flex'); });
-            m.addEventListener('click', (e) => { if (e.target === m) { m.classList.add('hidden'); m.classList.remove('flex'); } });
+            if (!m) return;
+            const btn = btnId ? document.getElementById(btnId) : null;
+            if (btn) {
+                btn.type = 'button';
+                btn.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    m.classList.add('hidden');
+                    m.classList.remove('flex');
+                });
+            }
+            m.addEventListener('click', (e) => {
+                if (e.target === m) {
+                    m.classList.add('hidden');
+                    m.classList.remove('flex');
+                }
+            });
         }
 
         function initApp() {
@@ -2199,6 +2246,13 @@
                 updateDriveStatusUI(driveAccessToken ? 'connected' : 'disconnected');
                 const m = document.getElementById('driveModal');
                 m.classList.remove('hidden'); m.classList.add('flex');
+            });
+            document.getElementById('closeDriveModal').addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const m = document.getElementById('driveModal');
+                m.classList.add('hidden');
+                m.classList.remove('flex');
             });
             document.getElementById('driveSignInBtn').addEventListener('click', signInWithGoogleDrive);
             document.getElementById('driveSignOutBtn').addEventListener('click', signOutGoogleDrive);
