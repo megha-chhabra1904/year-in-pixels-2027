@@ -1,0 +1,2231 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Year in Pixels — 2027 Shared Mood Tracker</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Identity Services (OAuth 2.0 for Google Drive) -->
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                        serif: ['Playfair Display', 'Georgia', 'serif']
+                    },
+                    colors: {
+                        cozy: {
+                            bg: '#FAF7F2',
+                            card: '#FFFFFF',
+                            darkBg: '#141210',
+                            darkCard: '#1E1B18'
+                        }
+                    }
+                }
+            }
+        };
+    </script>
+    <style>
+        /* Custom scrollbar */
+        .grid-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+        .grid-scroll::-webkit-scrollbar-track { background: transparent; }
+        .grid-scroll::-webkit-scrollbar-thumb { background: rgba(168, 162, 158, 0.35); border-radius: 9999px; }
+        .grid-scroll::-webkit-scrollbar-thumb:hover { background: rgba(168, 162, 158, 0.6); }
+
+        /* Diagonally split daily pixel cell */
+        .pixel-cell {
+            position: relative;
+            aspect-ratio: 1 / 1;
+            overflow: hidden;
+            cursor: pointer;
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+        .pixel-cell:hover {
+            transform: scale(1.12);
+            z-index: 20;
+            box-shadow: 0 6px 14px -3px rgba(0, 0, 0, 0.22);
+        }
+        .pixel-half-a {
+            position: absolute;
+            inset: 0;
+            clip-path: polygon(0 0, 100% 0, 0 100%);
+            transition: background-color 0.2s ease;
+        }
+        .pixel-half-b {
+            position: absolute;
+            inset: 0;
+            clip-path: polygon(100% 0, 100% 100%, 0 100%);
+            transition: background-color 0.2s ease;
+        }
+        .pixel-divider {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            background: linear-gradient(to bottom right, transparent calc(50% - 0.5px), rgba(255,255,255,0.45) 50%, transparent calc(50% + 0.5px));
+        }
+        .dark .pixel-divider {
+            background: linear-gradient(to bottom right, transparent calc(50% - 0.5px), rgba(0,0,0,0.35) 50%, transparent calc(50% + 0.5px));
+        }
+
+        /* Special day & Next Meet markers */
+        .special-ring {
+            box-shadow: inset 0 0 0 2px #f59e0b;
+        }
+        .meet-ring {
+            box-shadow: inset 0 0 0 2px #ec4899, 0 0 10px rgba(236, 72, 153, 0.55);
+            animation: meetPulse 2.2s ease-in-out infinite;
+        }
+        @keyframes meetPulse {
+            0%, 100% { box-shadow: inset 0 0 0 2px #ec4899, 0 0 6px rgba(236, 72, 153, 0.45); }
+            50% { box-shadow: inset 0 0 0 2px #f472b6, 0 0 14px rgba(236, 72, 153, 0.8); }
+        }
+
+        /* Polaroid frame styling */
+        .polaroid {
+            background: #ffffff;
+            padding: 6px 6px 14px 6px;
+            border-radius: 10px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+            border: 1px solid rgba(231, 229, 228, 0.9);
+        }
+        .dark .polaroid {
+            background: #292524;
+            border-color: rgba(68, 64, 60, 0.8);
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+        }
+
+        /* Confetti particle */
+        .confetti-piece {
+            position: fixed;
+            top: -12px;
+            width: 9px;
+            height: 9px;
+            border-radius: 2px;
+            pointer-events: none;
+            z-index: 9999;
+            animation: confettiFall linear forwards;
+        }
+        @keyframes confettiFall {
+            0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+            100% { transform: translateY(105vh) rotate(720deg); opacity: 0; }
+        }
+
+        /* Modal transitions */
+        .modal-backdrop {
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+        }
+    </style>
+</head>
+<body class="bg-cozy-bg dark:bg-cozy-darkBg text-stone-800 dark:text-stone-100 min-h-screen font-sans antialiased selection:bg-rose-200 dark:selection:bg-rose-900">
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 max-w-xs w-full pointer-events-none px-2"></div>
+
+    <!-- Header -->
+    <header class="sticky top-0 z-30 bg-cozy-bg/85 dark:bg-cozy-darkBg/85 backdrop-blur-md border-b border-stone-200/70 dark:border-stone-800/80">
+        <div class="max-w-7xl mx-auto px-3 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2.5">
+            <!-- Brand -->
+            <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-9 h-9 rounded-2xl bg-gradient-to-br from-rose-400 via-amber-400 to-emerald-400 p-[2px] shadow-sm shrink-0">
+                    <div class="w-full h-full rounded-[14px] bg-white dark:bg-cozy-darkCard flex items-center justify-center relative overflow-hidden">
+                        <div class="absolute inset-0 bg-rose-300/70" style="clip-path: polygon(0 0, 100% 0, 0 100%);"></div>
+                        <div class="absolute inset-0 bg-sky-300/70" style="clip-path: polygon(100% 0, 100% 100%, 0 100%);"></div>
+                        <span class="relative text-xs">♥</span>
+                    </div>
+                </div>
+                <div class="min-w-0">
+                    <h1 class="font-serif text-lg sm:text-xl font-semibold leading-tight tracking-tight truncate">Year in Pixels <span class="text-rose-500 italic">2027</span></h1>
+                    <p id="headerSubtitle" class="text-[11px] text-stone-500 dark:text-stone-400 truncate">Her &amp; Him · Shared nightly ritual</p>
+                </div>
+            </div>
+
+            <!-- Action Pills -->
+            <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end">
+                <!-- Background Upload Queue Indicator -->
+                <div id="bgUploadPill" class="hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/50 shadow-sm">
+                    <span class="w-3 h-3 rounded-full border-2 border-amber-300 border-t-amber-600 animate-spin"></span>
+                    <span id="bgUploadPillText">Uploading...</span>
+                </div>
+
+                <!-- Partner Lock Switcher Badge -->
+                <button id="switchPartnerBtn" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-xs font-semibold bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/60 hover:bg-rose-100 dark:hover:bg-rose-900/40 shadow-sm transition active:scale-95" title="Switch active partner (requires PIN)">
+                    <span id="activePartnerDot" class="w-2 h-2 rounded-full bg-rose-500"></span>
+                    <span id="activePartnerLabel">Editing: Her 🔒</span>
+                </button>
+
+                <!-- Google Drive Sync Badge -->
+                <button id="openDriveBtn" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-xs font-medium bg-white dark:bg-cozy-darkCard hover:bg-stone-50 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-200 border border-stone-200 dark:border-stone-700/70 shadow-sm transition active:scale-95" title="Google Drive Sync & Setup">
+                    <span id="driveStatusDot" class="w-2 h-2 rounded-full bg-stone-400"></span>
+                    <span id="driveStatusLabel" class="hidden sm:inline">Drive</span>
+                </button>
+
+                <!-- Memories Gallery -->
+                <button id="openGalleryBtn" class="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-xs font-medium bg-white dark:bg-cozy-darkCard hover:bg-stone-50 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-200 border border-stone-200 dark:border-stone-700/70 shadow-sm transition active:scale-95" title="Memories Gallery">
+                    <span>📸</span>
+                    <span class="hidden md:inline">Gallery</span>
+                </button>
+
+                <!-- Wrapped -->
+                <button id="openWrappedBtn" class="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-xs font-medium bg-gradient-to-r from-amber-500 to-rose-500 text-white shadow-sm hover:opacity-95 transition active:scale-95" title="Monthly & Year-End Wrapped">
+                    <span>✨</span>
+                    <span class="hidden sm:inline">Wrapped</span>
+                </button>
+
+                <!-- Share Links -->
+                <button id="openShareBtn" class="p-1.5 sm:p-2 rounded-xl bg-white dark:bg-cozy-darkCard hover:bg-stone-50 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-200 border border-stone-200 dark:border-stone-700/70 shadow-sm transition active:scale-95" title="WhatsApp Share Links">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"/></svg>
+                </button>
+
+                <!-- Export & Backup -->
+                <button id="openExportBtn" class="p-1.5 sm:p-2 rounded-xl bg-white dark:bg-cozy-darkCard hover:bg-stone-50 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-200 border border-stone-200 dark:border-stone-700/70 shadow-sm transition active:scale-95" title="Export Poster & Backup">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                </button>
+
+                <!-- Settings -->
+                <button id="openSettingsBtn" class="p-1.5 sm:p-2 rounded-xl bg-white dark:bg-cozy-darkCard hover:bg-stone-50 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-200 border border-stone-200 dark:border-stone-700/70 shadow-sm transition active:scale-95" title="Customize Names, Moods & Special Days">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                </button>
+
+                <!-- Theme Toggle -->
+                <button id="themeToggleBtn" class="p-1.5 sm:p-2 rounded-xl bg-white dark:bg-cozy-darkCard hover:bg-stone-50 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-200 border border-stone-200 dark:border-stone-700/70 shadow-sm transition active:scale-95" title="Toggle Dark/Light Mode">
+                    <span id="themeIcon">🌙</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="max-w-7xl mx-auto px-3 sm:px-5 py-5 space-y-5 pb-16">
+
+        <!-- Top Status Row: 10 PM Countdown + Streaks -->
+        <section class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <!-- 10:00 PM Nightly Check-in Bar -->
+            <div class="lg:col-span-2 rounded-3xl bg-white dark:bg-cozy-darkCard border border-stone-200/80 dark:border-stone-800 p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div class="space-y-1">
+                    <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100/80 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 text-[11px] font-semibold uppercase tracking-wider">
+                        <span>🕙</span> Nightly Ritual · 10:00 PM
+                    </div>
+                    <h2 class="font-serif text-lg sm:text-xl font-semibold text-stone-900 dark:text-stone-50">How was today for both of you?</h2>
+                    <p id="todayStatusText" class="text-xs text-stone-500 dark:text-stone-400">Tap the button to color your half for today.</p>
+                </div>
+                <div class="flex items-center gap-3 shrink-0">
+                    <div class="text-right">
+                        <p class="text-[10px] uppercase tracking-wider font-semibold text-stone-400">Next 10 PM</p>
+                        <p id="tenPmCountdown" class="font-mono text-xl sm:text-2xl font-bold text-stone-900 dark:text-stone-50 tabular-nums">00:00:00</p>
+                    </div>
+                    <button id="checkInTodayBtn" class="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 text-white text-xs sm:text-sm font-semibold shadow-md hover:opacity-95 transition active:scale-95">
+                        Check In Today
+                    </button>
+                </div>
+            </div>
+
+            <!-- Couple Streak Card -->
+            <div class="rounded-3xl bg-white dark:bg-cozy-darkCard border border-stone-200/80 dark:border-stone-800 p-4 sm:p-5 shadow-sm flex flex-col justify-between gap-3">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-[11px] font-semibold uppercase tracking-wider text-orange-500">Couple Streak</p>
+                        <div class="flex items-baseline gap-1.5 mt-0.5">
+                            <span id="streakCount" class="font-serif text-3xl font-bold text-stone-900 dark:text-stone-50">0</span>
+                            <span class="text-xs text-stone-500 dark:text-stone-400">days together</span>
+                        </div>
+                    </div>
+                    <div class="text-3xl" id="streakFlame">🔥</div>
+                </div>
+                <div class="space-y-1.5">
+                    <div class="flex justify-between text-[11px] text-stone-500 dark:text-stone-400">
+                        <span id="nextMilestoneLabel">Next milestone: 3 days</span>
+                        <span id="streakPercentLabel">0%</span>
+                    </div>
+                    <div class="h-2 rounded-full bg-stone-100 dark:bg-stone-800 overflow-hidden">
+                        <div id="streakProgressBar" class="h-full rounded-full bg-gradient-to-r from-orange-400 to-rose-500 transition-all duration-500" style="width: 0%"></div>
+                    </div>
+                    <div id="milestoneBadgesRow" class="flex items-center gap-1 flex-wrap pt-1"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- "Until We Meet Again" Next Meet Countdown Banner -->
+        <section class="rounded-3xl bg-gradient-to-r from-pink-50 via-rose-50 to-amber-50 dark:from-pink-950/30 dark:via-rose-950/25 dark:to-amber-950/20 border border-pink-200/80 dark:border-pink-800/40 p-4 sm:p-5 shadow-sm">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div class="space-y-1">
+                    <div class="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-pink-600 dark:text-pink-400">
+                        <span>✈️</span> Until We Meet Again
+                    </div>
+                    <h3 id="meetTitle" class="font-serif text-lg sm:text-xl font-semibold text-stone-900 dark:text-stone-50">No date set yet</h3>
+                    <p id="meetNoteDisplay" class="text-xs text-stone-600 dark:text-stone-300">Set your next meeting date to start the countdown and mark it on the 2027 grid.</p>
+                </div>
+                <div class="flex items-center gap-3 flex-wrap">
+                    <div id="meetTimerBoxes" class="hidden flex items-center gap-1.5 sm:gap-2">
+                        <div class="bg-white/90 dark:bg-stone-900/70 rounded-2xl px-2.5 sm:px-3 py-2 text-center min-w-[52px] shadow-sm border border-pink-100 dark:border-pink-900/40">
+                            <p id="meetDays" class="font-mono text-lg sm:text-xl font-bold text-pink-600 dark:text-pink-400 tabular-nums leading-none">0</p>
+                            <p class="text-[9px] uppercase font-semibold text-stone-400 mt-1">Days</p>
+                        </div>
+                        <div class="bg-white/90 dark:bg-stone-900/70 rounded-2xl px-2.5 sm:px-3 py-2 text-center min-w-[52px] shadow-sm border border-pink-100 dark:border-pink-900/40">
+                            <p id="meetHours" class="font-mono text-lg sm:text-xl font-bold text-pink-600 dark:text-pink-400 tabular-nums leading-none">00</p>
+                            <p class="text-[9px] uppercase font-semibold text-stone-400 mt-1">Hrs</p>
+                        </div>
+                        <div class="bg-white/90 dark:bg-stone-900/70 rounded-2xl px-2.5 sm:px-3 py-2 text-center min-w-[52px] shadow-sm border border-pink-100 dark:border-pink-900/40">
+                            <p id="meetMins" class="font-mono text-lg sm:text-xl font-bold text-pink-600 dark:text-pink-400 tabular-nums leading-none">00</p>
+                            <p class="text-[9px] uppercase font-semibold text-stone-400 mt-1">Min</p>
+                        </div>
+                        <div class="bg-white/90 dark:bg-stone-900/70 rounded-2xl px-2.5 sm:px-3 py-2 text-center min-w-[52px] shadow-sm border border-pink-100 dark:border-pink-900/40">
+                            <p id="meetSecs" class="font-mono text-lg sm:text-xl font-bold text-pink-600 dark:text-pink-400 tabular-nums leading-none">00</p>
+                            <p class="text-[9px] uppercase font-semibold text-stone-400 mt-1">Sec</p>
+                        </div>
+                    </div>
+                    <button id="openMeetModalBtn" class="px-4 py-2 rounded-2xl bg-pink-500 hover:bg-pink-600 text-white text-xs font-semibold shadow-sm transition active:scale-95">
+                        Set Date
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- Legend & Special Days Quick Strip -->
+        <section class="rounded-3xl bg-white dark:bg-cozy-darkCard border border-stone-200/80 dark:border-stone-800 p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div id="moodLegend" class="flex items-center gap-2 sm:gap-3 flex-wrap"></div>
+            <div class="flex items-center gap-3 text-[11px] text-stone-500 dark:text-stone-400 flex-wrap">
+                <span class="inline-flex items-center gap-1.5">
+                    <span class="w-4 h-4 rounded relative overflow-hidden inline-block border border-stone-300 dark:border-stone-600">
+                        <span class="absolute inset-0 bg-rose-400" style="clip-path: polygon(0 0, 100% 0, 0 100%);"></span>
+                        <span class="absolute inset-0 bg-stone-200 dark:bg-stone-700" style="clip-path: polygon(100% 0, 100% 100%, 0 100%);"></span>
+                    </span>
+                    <span id="legendHerName">Her (Top-left)</span>
+                </span>
+                <span class="inline-flex items-center gap-1.5">
+                    <span class="w-4 h-4 rounded relative overflow-hidden inline-block border border-stone-300 dark:border-stone-600">
+                        <span class="absolute inset-0 bg-stone-200 dark:bg-stone-700" style="clip-path: polygon(0 0, 100% 0, 0 100%);"></span>
+                        <span class="absolute inset-0 bg-sky-400" style="clip-path: polygon(100% 0, 100% 100%, 0 100%);"></span>
+                    </span>
+                    <span id="legendHimName">Him (Bottom-right)</span>
+                </span>
+                <span class="inline-flex items-center gap-1">
+                    <span class="w-3 h-3 rounded ring-2 ring-amber-400 inline-block"></span> Special Day
+                </span>
+                <span class="inline-flex items-center gap-1">
+                    <span>✈️</span> Next Meet
+                </span>
+            </div>
+        </section>
+
+        <!-- Full 2027 Calendar Grid -->
+        <section class="rounded-3xl bg-white dark:bg-cozy-darkCard border border-stone-200/80 dark:border-stone-800 p-4 sm:p-6 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div>
+                    <h2 class="font-serif text-xl sm:text-2xl font-semibold text-stone-900 dark:text-stone-50">Our 2027 in Pixels</h2>
+                    <p class="text-xs text-stone-500 dark:text-stone-400">365 days split diagonally. Tap any day to view or log your mood, note, and camera photo.</p>
+                </div>
+                <div id="syncScorePill" class="px-3 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/50 text-xs font-semibold">
+                    Sync Score: —%
+                </div>
+            </div>
+            <div id="yearGridContainer" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5"></div>
+        </section>
+
+        <!-- Side-by-Side Stats -->
+        <section class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="rounded-3xl bg-white dark:bg-cozy-darkCard border border-stone-200/80 dark:border-stone-800 p-5 shadow-sm">
+                <h3 id="statsHerTitle" class="font-serif text-lg font-semibold mb-3 text-stone-900 dark:text-stone-50">Her Mood Summary</h3>
+                <div id="statsHerBars" class="space-y-2.5"></div>
+            </div>
+            <div class="rounded-3xl bg-white dark:bg-cozy-darkCard border border-stone-200/80 dark:border-stone-800 p-5 shadow-sm">
+                <h3 id="statsHimTitle" class="font-serif text-lg font-semibold mb-3 text-stone-900 dark:text-stone-50">Him Mood Summary</h3>
+                <div id="statsHimBars" class="space-y-2.5"></div>
+            </div>
+        </section>
+    </main>
+
+    <!-- ======================== MODALS ======================== -->
+
+    <!-- 1. First-Time Identity & PIN Setup / Partner Switch Modal -->
+    <div id="identityModal" class="fixed inset-0 z-[60] hidden items-center justify-center p-4 bg-stone-900/70 modal-backdrop">
+        <div class="w-full max-w-sm bg-white dark:bg-cozy-darkCard rounded-3xl border border-stone-200 dark:border-stone-700 shadow-2xl p-6 space-y-5">
+            <div class="text-center space-y-1">
+                <p id="identityEyebrow" class="text-[11px] font-semibold uppercase tracking-wider text-rose-500">Partner Lock</p>
+                <h3 id="identityTitle" class="font-serif text-2xl font-semibold text-stone-900 dark:text-stone-50">Who is checking in?</h3>
+                <p id="identitySubtitle" class="text-xs text-stone-500 dark:text-stone-400">Pick your side and set a 4-digit PIN so you can't edit each other's mood.</p>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <button type="button" data-pick-role="A" class="pick-role-btn py-3.5 rounded-2xl border-2 border-stone-200 dark:border-stone-700 hover:border-rose-400 text-center transition active:scale-95">
+                    <div class="text-2xl">👩</div>
+                    <div id="pickRoleLabelA" class="text-xs font-semibold mt-1">Her</div>
+                </button>
+                <button type="button" data-pick-role="B" class="pick-role-btn py-3.5 rounded-2xl border-2 border-stone-200 dark:border-stone-700 hover:border-sky-400 text-center transition active:scale-95">
+                    <div class="text-2xl">👨</div>
+                    <div id="pickRoleLabelB" class="text-xs font-semibold mt-1">Him</div>
+                </button>
+            </div>
+            <div class="space-y-1.5">
+                <label for="identityPinInput" class="block text-xs font-semibold text-stone-700 dark:text-stone-200">4-Digit PIN</label>
+                <input id="identityPinInput" type="password" inputmode="numeric" maxlength="4" placeholder="••••" class="w-full text-center tracking-[0.5em] font-mono text-lg rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-rose-400">
+            </div>
+            <div class="flex gap-2">
+                <button type="button" id="cancelIdentityBtn" class="hidden flex-1 py-2.5 rounded-xl text-xs font-semibold bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-200 hover:bg-stone-200 transition">Cancel</button>
+                <button type="button" id="confirmIdentityBtn" class="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow-sm hover:opacity-95 transition active:scale-95">Unlock My Side</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. Day Entry Modal -->
+    <div id="dayModal" class="fixed inset-0 z-50 hidden items-center justify-center p-3 sm:p-4 bg-stone-900/65 modal-backdrop">
+        <div class="w-full max-w-2xl bg-white dark:bg-cozy-darkCard rounded-3xl border border-stone-200 dark:border-stone-700 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+            <div class="px-5 sm:px-6 pt-5 pb-3.5 border-b border-stone-100 dark:border-stone-800 flex items-center justify-between shrink-0">
+                <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <h3 id="dayModalTitle" class="font-serif text-xl sm:text-2xl font-semibold text-stone-900 dark:text-stone-50">Jan 1, 2027</h3>
+                        <span id="dayModalSpecialBadge" class="hidden px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300"></span>
+                    </div>
+                    <p id="dayModalSub" class="text-[11px] text-stone-500 dark:text-stone-400">Only your side is editable on this device.</p>
+                </div>
+                <button id="closeDayModal" class="p-1.5 rounded-xl text-stone-400 hover:text-stone-600 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+
+            <div class="p-5 sm:p-6 overflow-y-auto grid-scroll space-y-5 flex-1">
+                <!-- Partner A & B Mood Pickers -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <!-- Her (A) -->
+                    <div id="moodCardA" class="rounded-2xl p-4 border border-stone-200 dark:border-stone-700/80 bg-stone-50/60 dark:bg-stone-800/40 space-y-3">
+                        <div class="flex items-center justify-between gap-2">
+                            <span id="modalLabelA" class="text-xs font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">Her</span>
+                            <span id="lockBadgeA" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-stone-200/80 dark:bg-stone-700 text-stone-600 dark:text-stone-300">🔒 Locked</span>
+                        </div>
+                        <div id="moodButtonsA" class="grid grid-cols-5 gap-1.5"></div>
+                        <button type="button" id="clearMoodABtn" class="text-[11px] text-stone-400 hover:text-rose-500 transition">Clear my mood</button>
+                    </div>
+
+                    <!-- Him (B) -->
+                    <div id="moodCardB" class="rounded-2xl p-4 border border-stone-200 dark:border-stone-700/80 bg-stone-50/60 dark:bg-stone-800/40 space-y-3">
+                        <div class="flex items-center justify-between gap-2">
+                            <span id="modalLabelB" class="text-xs font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">Him</span>
+                            <span id="lockBadgeB" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-stone-200/80 dark:bg-stone-700 text-stone-600 dark:text-stone-300">🔒 Locked</span>
+                        </div>
+                        <div id="moodButtonsB" class="grid grid-cols-5 gap-1.5"></div>
+                        <button type="button" id="clearMoodBBtn" class="text-[11px] text-stone-400 hover:text-sky-500 transition">Clear my mood</button>
+                    </div>
+                </div>
+
+                <!-- Side-by-Side Polaroid Camera Photos -->
+                <div class="space-y-2">
+                    <p class="text-xs font-semibold text-stone-700 dark:text-stone-200">Daily Camera Photos <span class="text-[11px] font-normal text-stone-400">(Saved to Drive as Her/His_DD_MM_YYYY.jpg)</span></p>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <!-- Her Photo Slot -->
+                        <div class="polaroid space-y-2">
+                            <div id="photoPreviewA" class="aspect-square rounded-lg bg-stone-100 dark:bg-stone-800 flex flex-col items-center justify-center text-stone-400 text-xs overflow-hidden relative cursor-pointer">
+                                <span class="text-2xl mb-1">📷</span>
+                                <span>No photo yet</span>
+                            </div>
+                            <div class="flex items-center justify-between gap-1.5 px-1">
+                                <span id="photoLabelA" class="font-serif italic text-xs text-stone-600 dark:text-stone-300 truncate">Her</span>
+                                <span id="photoStatusA" class="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400"></span>
+                            </div>
+                            <div id="photoControlsA" class="flex items-center gap-1.5">
+                                <label class="flex-1 text-center py-1.5 rounded-lg bg-rose-500 hover:bg-rose-600 text-white text-[11px] font-semibold cursor-pointer transition">
+                                    📷 Camera
+                                    <input id="camInputA" type="file" accept="image/*" capture="environment" class="hidden">
+                                </label>
+                                <label class="flex-1 text-center py-1.5 rounded-lg bg-stone-200 dark:bg-stone-700 hover:bg-stone-300 dark:hover:bg-stone-600 text-stone-700 dark:text-stone-100 text-[11px] font-semibold cursor-pointer transition">
+                                    📁 Upload
+                                    <input id="fileInputA" type="file" accept="image/*" class="hidden">
+                                </label>
+                                <button type="button" id="removePhotoABtn" class="hidden px-2 py-1.5 rounded-lg bg-stone-100 dark:bg-stone-800 text-rose-500 text-[11px] font-semibold hover:bg-rose-50 transition">✕</button>
+                            </div>
+                        </div>
+
+                        <!-- Him Photo Slot -->
+                        <div class="polaroid space-y-2">
+                            <div id="photoPreviewB" class="aspect-square rounded-lg bg-stone-100 dark:bg-stone-800 flex flex-col items-center justify-center text-stone-400 text-xs overflow-hidden relative cursor-pointer">
+                                <span class="text-2xl mb-1">📷</span>
+                                <span>No photo yet</span>
+                            </div>
+                            <div class="flex items-center justify-between gap-1.5 px-1">
+                                <span id="photoLabelB" class="font-serif italic text-xs text-stone-600 dark:text-stone-300 truncate">Him</span>
+                                <span id="photoStatusB" class="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400"></span>
+                            </div>
+                            <div id="photoControlsB" class="flex items-center gap-1.5">
+                                <label class="flex-1 text-center py-1.5 rounded-lg bg-sky-500 hover:bg-sky-600 text-white text-[11px] font-semibold cursor-pointer transition">
+                                    📷 Camera
+                                    <input id="camInputB" type="file" accept="image/*" capture="environment" class="hidden">
+                                </label>
+                                <label class="flex-1 text-center py-1.5 rounded-lg bg-stone-200 dark:bg-stone-700 hover:bg-stone-300 dark:hover:bg-stone-600 text-stone-700 dark:text-stone-100 text-[11px] font-semibold cursor-pointer transition">
+                                    📁 Upload
+                                    <input id="fileInputB" type="file" accept="image/*" class="hidden">
+                                </label>
+                                <button type="button" id="removePhotoBBtn" class="hidden px-2 py-1.5 rounded-lg bg-stone-100 dark:bg-stone-800 text-rose-500 text-[11px] font-semibold hover:bg-rose-50 transition">✕</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Shared Daily Note -->
+                <div class="space-y-1.5">
+                    <label for="dailyNoteInput" class="block text-xs font-semibold text-stone-700 dark:text-stone-200">Shared Memory Note</label>
+                    <textarea id="dailyNoteInput" rows="2" placeholder="One little line about today..." class="w-full rounded-xl bg-stone-50 dark:bg-stone-800/70 border border-stone-200 dark:border-stone-700 px-3.5 py-2.5 text-xs text-stone-800 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-400/70"></textarea>
+                </div>
+            </div>
+
+            <div class="px-5 sm:px-6 py-4 border-t border-stone-100 dark:border-stone-800 flex items-center justify-end gap-2 shrink-0 bg-stone-50/50 dark:bg-stone-900/30">
+                <button type="button" id="cancelDayModalBtn" class="px-4 py-2 rounded-xl text-xs font-semibold text-stone-600 dark:text-stone-300 hover:bg-stone-200/60 dark:hover:bg-stone-800 transition">Cancel</button>
+                <button type="button" id="saveDayBtn" class="px-5 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow-sm hover:opacity-95 transition active:scale-95">Save Entry</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 3. Next Meet Date Modal -->
+    <div id="meetModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-stone-900/65 modal-backdrop">
+        <div class="w-full max-w-md bg-white dark:bg-cozy-darkCard rounded-3xl border border-stone-200 dark:border-stone-700 shadow-2xl p-6 space-y-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-pink-500">✈️ Countdown</p>
+                    <h3 class="font-serif text-xl font-semibold text-stone-900 dark:text-stone-50">Until We Meet Again</h3>
+                </div>
+                <button id="closeMeetModal" class="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800">✕</button>
+            </div>
+            <div class="space-y-3">
+                <div>
+                    <label for="meetDateInput" class="block text-xs font-semibold mb-1">Meeting Date</label>
+                    <input id="meetDateInput" type="date" class="w-full rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 px-3 py-2 text-xs">
+                </div>
+                <div>
+                    <label for="meetTimeInput" class="block text-xs font-semibold mb-1">Time (optional)</label>
+                    <input id="meetTimeInput" type="time" class="w-full rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 px-3 py-2 text-xs">
+                </div>
+                <div>
+                    <label for="meetNoteInput" class="block text-xs font-semibold mb-1">Little Note (optional)</label>
+                    <input id="meetNoteInput" type="text" placeholder="e.g. Airport pickup!" class="w-full rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 px-3 py-2 text-xs">
+                </div>
+            </div>
+            <div class="flex items-center justify-between gap-2 pt-2">
+                <button type="button" id="clearMeetBtn" class="px-3 py-2 rounded-xl text-xs font-semibold text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition">Clear Date</button>
+                <button type="button" id="saveMeetBtn" class="px-5 py-2 rounded-xl text-xs font-semibold bg-pink-500 hover:bg-pink-600 text-white shadow-sm transition active:scale-95">Start Countdown</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 4. Google Drive Setup & Sync Modal -->
+    <div id="driveModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-stone-900/65 modal-backdrop">
+        <div class="w-full max-w-lg bg-white dark:bg-cozy-darkCard rounded-3xl border border-stone-200 dark:border-stone-700 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+            <div class="px-6 pt-5 pb-3.5 border-b border-stone-100 dark:border-stone-800 flex items-center justify-between shrink-0">
+                <div>
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-sky-500">Option A · Shared Folder</p>
+                    <h3 class="font-serif text-xl sm:text-2xl font-semibold text-stone-900 dark:text-stone-50">Google Drive Sync</h3>
+                </div>
+                <button id="closeDriveModal" class="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800">✕</button>
+            </div>
+            <div class="p-6 overflow-y-auto grid-scroll space-y-4 flex-1">
+                <div class="p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200/80 dark:border-stone-700/70 flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <span id="driveModalStatusDot" class="w-2.5 h-2.5 rounded-full bg-stone-400 shrink-0"></span>
+                        <div class="min-w-0">
+                            <p id="driveModalStatusTitle" class="text-xs font-semibold text-stone-800 dark:text-stone-100">Local only — Connect Drive</p>
+                            <p id="driveModalStatusSub" class="text-[11px] text-stone-500 dark:text-stone-400 truncate">Photos &amp; moods save locally until signed in.</p>
+                        </div>
+                    </div>
+                    <button type="button" id="driveSyncNowBtn" class="hidden shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-500 hover:bg-sky-600 text-white shadow-sm transition active:scale-95">Sync Now</button>
+                </div>
+
+                <div class="space-y-3">
+                    <div>
+                        <label for="driveClientIdInput" class="block text-xs font-semibold mb-1">Google OAuth Client ID</label>
+                        <input id="driveClientIdInput" type="text" placeholder="123456789-abc.apps.googleusercontent.com" class="w-full rounded-xl bg-stone-50 dark:bg-stone-800/70 border border-stone-200 dark:border-stone-700 px-3.5 py-2 text-xs">
+                    </div>
+                    <div>
+                        <label for="driveFolderIdInput" class="block text-xs font-semibold mb-1">Shared Google Drive Folder ID</label>
+                        <input id="driveFolderIdInput" type="text" placeholder="e.g. 1AbCDeFgHiJkLmNoPqRsTuVwXyZ" class="w-full rounded-xl bg-stone-50 dark:bg-stone-800/70 border border-stone-200 dark:border-stone-700 px-3.5 py-2 text-xs">
+                    </div>
+                    <div class="flex items-center gap-2 pt-1">
+                        <button type="button" id="driveSignInBtn" class="flex-1 py-2.5 px-4 rounded-xl text-xs font-semibold bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow-sm transition active:scale-95">Sign in with Google</button>
+                        <button type="button" id="driveSignOutBtn" class="hidden py-2.5 px-4 rounded-xl text-xs font-semibold bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-200 transition active:scale-95">Sign Out</button>
+                    </div>
+                </div>
+
+                <div class="p-3.5 rounded-2xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/70 dark:border-amber-800/40 space-y-1.5">
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-300">Automatic Folder &amp; File Structure</p>
+                    <div class="font-mono text-[11px] text-stone-700 dark:text-stone-300 space-y-0.5 leading-relaxed">
+                        <div>📁 <strong>Shared Root Folder/</strong></div>
+                        <div class="pl-4">├── 📄 pixels_data.json</div>
+                        <div class="pl-4">├── 📁 01_January_2027/</div>
+                        <div class="pl-9">├── 🖼️ Her_22_01_2027.jpg</div>
+                        <div class="pl-9">└── 🖼️ His_22_01_2027.jpg</div>
+                        <div class="pl-4">└── 📁 02_February_2027/ … 12_December_2027/</div>
+                    </div>
+                </div>
+
+                <details class="group rounded-2xl border border-stone-200/80 dark:border-stone-700/70 bg-stone-50/60 dark:bg-stone-800/30 p-3.5">
+                    <summary class="cursor-pointer text-xs font-semibold text-stone-800 dark:text-stone-100 flex items-center justify-between list-none">
+                        <span>5-Step Quick Setup Guide</span>
+                        <span class="text-stone-400 group-open:rotate-180 transition-transform">▾</span>
+                    </summary>
+                    <ol class="mt-2.5 space-y-1.5 text-[11px] text-stone-600 dark:text-stone-300 list-decimal pl-4 leading-relaxed">
+                        <li>Create a folder in Google Drive, share it with your partner as <strong>Editor</strong>, and copy the Folder ID from its URL.</li>
+                        <li>In <strong>Google Cloud Console</strong>, create a project and enable <strong>Google Drive API</strong>.</li>
+                        <li>Under <strong>OAuth consent screen</strong>, select External and add both Gmail addresses as <strong>Test users</strong>.</li>
+                        <li>Under <strong>Credentials</strong>, create an <strong>OAuth client ID</strong> (Web application) and add this site's origin URL (e.g. <code>https://username.github.io</code>).</li>
+                        <li>Paste the Client ID &amp; Folder ID above and click <strong>Sign in with Google</strong>.</li>
+                    </ol>
+                </details>
+            </div>
+        </div>
+    </div>
+
+    <!-- 5. Memories Gallery Modal -->
+    <div id="galleryModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-stone-900/65 modal-backdrop">
+        <div class="w-full max-w-4xl bg-white dark:bg-cozy-darkCard rounded-3xl border border-stone-200 dark:border-stone-700 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div class="px-6 pt-5 pb-3.5 border-b border-stone-100 dark:border-stone-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div>
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-rose-500">Polaroid Wall</p>
+                    <h3 class="font-serif text-xl sm:text-2xl font-semibold">Memories Gallery</h3>
+                </div>
+                <div class="flex items-center gap-2">
+                    <select id="galleryOwnerFilter" class="rounded-xl bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 px-2.5 py-1.5 text-xs">
+                        <option value="all">Both</option>
+                        <option value="A">Her</option>
+                        <option value="B">Him</option>
+                    </select>
+                    <select id="galleryMonthFilter" class="rounded-xl bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 px-2.5 py-1.5 text-xs">
+                        <option value="all">All 2027</option>
+                    </select>
+                    <button id="closeGalleryModal" class="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800">✕</button>
+                </div>
+            </div>
+            <div id="galleryGrid" class="p-5 overflow-y-auto grid-scroll grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4 flex-1"></div>
+        </div>
+    </div>
+
+    <!-- 6. Full-Size Lightbox -->
+    <div id="lightboxModal" class="fixed inset-0 z-[70] hidden items-center justify-center p-4 bg-black/85 modal-backdrop">
+        <button id="closeLightboxBtn" class="absolute top-4 right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white text-lg transition">✕</button>
+        <div class="max-w-2xl w-full flex flex-col items-center gap-3">
+            <div class="bg-white p-2.5 pb-4 rounded-xl shadow-2xl max-h-[72vh] flex items-center justify-center">
+                <img id="lightboxImg" src="" alt="Memory full size" class="max-h-[65vh] w-auto rounded-lg object-contain">
+            </div>
+            <div class="text-center text-white space-y-1 max-w-md px-3">
+                <div class="flex items-center justify-center gap-2 flex-wrap">
+                    <span id="lightboxAuthorBadge" class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-500 text-white"></span>
+                    <span id="lightboxDate" class="text-sm font-serif italic text-stone-200"></span>
+                    <span id="lightboxMoodBadge" class="px-2.5 py-0.5 rounded-full text-xs font-semibold text-white"></span>
+                </div>
+                <p id="lightboxNote" class="text-xs text-stone-300"></p>
+            </div>
+        </div>
+    </div>
+
+    <!-- 7. Wrapped Modal -->
+    <div id="wrappedModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-stone-900/65 modal-backdrop">
+        <div class="w-full max-w-lg bg-white dark:bg-cozy-darkCard rounded-3xl border border-stone-200 dark:border-stone-700 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div class="px-6 pt-5 pb-3.5 border-b border-stone-100 dark:border-stone-800 flex items-center justify-between shrink-0">
+                <div>
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-amber-500">✨ Story Card</p>
+                    <h3 class="font-serif text-xl sm:text-2xl font-semibold">Our Wrapped</h3>
+                </div>
+                <div class="flex items-center gap-2">
+                    <select id="wrappedPeriodSelect" class="rounded-xl bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 px-2.5 py-1.5 text-xs">
+                        <option value="year">Full Year 2027</option>
+                    </select>
+                    <button id="closeWrappedModal" class="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800">✕</button>
+                </div>
+            </div>
+            <div id="wrappedBody" class="p-6 overflow-y-auto grid-scroll space-y-4 flex-1"></div>
+            <div class="px-6 py-4 border-t border-stone-100 dark:border-stone-800 flex justify-end shrink-0">
+                <button id="downloadWrappedBtn" class="px-5 py-2.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-amber-500 to-rose-500 text-white shadow-sm hover:opacity-95 transition active:scale-95">Download Story PNG</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 8. Share Links Modal -->
+    <div id="shareModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-stone-900/65 modal-backdrop">
+        <div class="w-full max-w-md bg-white dark:bg-cozy-darkCard rounded-3xl border border-stone-200 dark:border-stone-700 shadow-2xl p-6 space-y-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-emerald-500">WhatsApp Ready</p>
+                    <h3 class="font-serif text-xl font-semibold">Personal Share Links</h3>
+                </div>
+                <button id="closeShareModal" class="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800">✕</button>
+            </div>
+            <div class="space-y-3 text-xs">
+                <div class="space-y-1">
+                    <label class="font-semibold text-rose-600 dark:text-rose-400">Her Link (opens Her locked side)</label>
+                    <div class="flex gap-2">
+                        <input id="shareLinkHer" readonly class="flex-1 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 px-3 py-2 text-[11px] font-mono">
+                        <button data-copy-target="shareLinkHer" class="copy-link-btn px-3 py-2 rounded-xl bg-rose-500 text-white font-semibold">Copy</button>
+                    </div>
+                </div>
+                <div class="space-y-1">
+                    <label class="font-semibold text-sky-600 dark:text-sky-400">Him Link (opens His locked side)</label>
+                    <div class="flex gap-2">
+                        <input id="shareLinkHim" readonly class="flex-1 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 px-3 py-2 text-[11px] font-mono">
+                        <button data-copy-target="shareLinkHim" class="copy-link-btn px-3 py-2 rounded-xl bg-sky-500 text-white font-semibold">Copy</button>
+                    </div>
+                </div>
+                <div class="space-y-1">
+                    <label class="font-semibold text-stone-600 dark:text-stone-300">Shared View Link</label>
+                    <div class="flex gap-2">
+                        <input id="shareLinkShared" readonly class="flex-1 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 px-3 py-2 text-[11px] font-mono">
+                        <button data-copy-target="shareLinkShared" class="copy-link-btn px-3 py-2 rounded-xl bg-stone-700 text-white font-semibold">Copy</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 9. Export & Backup Modal -->
+    <div id="exportModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-stone-900/65 modal-backdrop">
+        <div class="w-full max-w-md bg-white dark:bg-cozy-darkCard rounded-3xl border border-stone-200 dark:border-stone-700 shadow-2xl p-6 space-y-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-indigo-500">Keepsake &amp; Safety</p>
+                    <h3 class="font-serif text-xl font-semibold">Export &amp; Backup</h3>
+                </div>
+                <button id="closeExportModal" class="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800">✕</button>
+            </div>
+            <div class="space-y-2.5">
+                <button id="exportPosterBtn" class="w-full py-3 rounded-2xl bg-gradient-to-r from-indigo-500 to-rose-500 text-white text-xs font-semibold shadow-sm hover:opacity-95 transition active:scale-95">🖼️ Download Printable 2027 Poster (PNG)</button>
+                <button id="exportJsonBtn" class="w-full py-3 rounded-2xl bg-stone-100 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 text-xs font-semibold transition active:scale-95">💾 Download Full JSON Backup</button>
+                <label class="block w-full text-center py-3 rounded-2xl border-2 border-dashed border-stone-300 dark:border-stone-700 hover:border-indigo-400 text-stone-600 dark:text-stone-300 text-xs font-semibold cursor-pointer transition">
+                    📂 Restore from JSON Backup
+                    <input id="importJsonInput" type="file" accept="application/json" class="hidden">
+                </label>
+            </div>
+        </div>
+    </div>
+
+    <!-- 10. Settings Modal (Names, Mood Labels & Special Days) -->
+    <div id="settingsModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-stone-900/65 modal-backdrop">
+        <div class="w-full max-w-lg bg-white dark:bg-cozy-darkCard rounded-3xl border border-stone-200 dark:border-stone-700 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div class="px-6 pt-5 pb-3.5 border-b border-stone-100 dark:border-stone-800 flex items-center justify-between shrink-0">
+                <div>
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-amber-500">Customize</p>
+                    <h3 class="font-serif text-xl font-semibold">Names, Moods &amp; Special Days</h3>
+                </div>
+                <button id="closeSettingsModal" class="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800">✕</button>
+            </div>
+            <div class="p-6 overflow-y-auto grid-scroll space-y-5 flex-1">
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold mb-1">Partner A Name (Top-left)</label>
+                        <input id="setNameA" type="text" class="w-full rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 px-3 py-2 text-xs">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold mb-1">Partner B Name (Bottom-right)</label>
+                        <input id="setNameB" type="text" class="w-full rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 px-3 py-2 text-xs">
+                    </div>
+                </div>
+                <div class="space-y-2">
+                    <p class="text-xs font-semibold">Mood Labels</p>
+                    <div id="settingsMoodLabels" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+                </div>
+                <div class="space-y-2">
+                    <p class="text-xs font-semibold">Special Days Pinned on Grid</p>
+                    <div class="flex gap-2">
+                        <input id="newSpecialDate" type="date" class="rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 px-2.5 py-1.5 text-xs">
+                        <input id="newSpecialLabel" type="text" placeholder="e.g. Trip to Goa" class="flex-1 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 px-2.5 py-1.5 text-xs">
+                        <button id="addSpecialDayBtn" type="button" class="px-3 py-1.5 rounded-xl bg-amber-500 text-white text-xs font-semibold">Add</button>
+                    </div>
+                    <div id="specialDaysList" class="space-y-1.5 max-h-40 overflow-y-auto grid-scroll pt-1"></div>
+                </div>
+            </div>
+            <div class="px-6 py-4 border-t border-stone-100 dark:border-stone-800 flex justify-end shrink-0">
+                <button id="saveSettingsBtn" class="px-5 py-2 rounded-xl text-xs font-semibold bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 hover:opacity-90 transition">Save Changes</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Application Script -->
+    <script>
+        // ============================================================
+        // 1. CONSTANTS & DEFAULT STATE
+        // ============================================================
+        const YEAR = 2027;
+        const MONTH_NAMES = [
+            'January', 'February', 'March', 'April', 'May', 'June',
+            'July', 'August', 'September', 'October', 'November', 'December'
+        ];
+        const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        const MILESTONES = [3, 7, 14, 30, 60, 100, 180, 365];
+
+        const MOODS = [
+            { id: 'bad',     color: '#dc2626', light: '#fecaca', emoji: '😫' },
+            { id: 'sad',     color: '#6366f1', light: '#c7d2fe', emoji: '😔' },
+            { id: 'okayish', color: '#f59e0b', light: '#fde68a', emoji: '😐' },
+            { id: 'good',    color: '#10b981', light: '#a7f3d0', emoji: '😊' },
+            { id: 'best',    color: '#ec4899', light: '#fbcfe8', emoji: '🥰' }
+        ];
+
+        const DEFAULT_SETTINGS = {
+            nameA: 'Her',
+            nameB: 'Him',
+            moodLabels: { bad: 'Bad', sad: 'Sad', okayish: 'Okayish', good: 'Good', best: 'Best' },
+            blindReveal: true,
+            nextMeetDate: '',
+            nextMeetTime: '',
+            nextMeetNote: '',
+            specialDays: {
+                '2027-01-22': '💖 Anniversary Day 1',
+                '2027-01-23': '💖 Anniversary Day 2',
+                '2027-01-24': '💖 Anniversary Day 3',
+                '2027-03-02': '🎂 His Birthday',
+                '2027-04-19': '🎂 My Birthday'
+            }
+        };
+
+        const LS_ENTRIES_KEY = 'yip_2027_entries_v2';
+        const LS_SETTINGS_KEY = 'yip_2027_settings_v2';
+        const LS_ROLE_KEY = 'yip_2027_active_role';
+        const LS_PINS_KEY = 'yip_2027_partner_pins';
+        const LS_THEME_KEY = 'yip_2027_theme';
+        const LS_DRIVE_CLIENT = 'yip_2027_drive_client_id';
+        const LS_DRIVE_FOLDER = 'yip_2027_drive_folder_id';
+        const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
+
+        // App State
+        let entries = {};
+        let settings = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
+        let activeRole = localStorage.getItem(LS_ROLE_KEY) || null; // 'A' (Her) | 'B' (Him)
+        let partnerPins = JSON.parse(localStorage.getItem(LS_PINS_KEY) || '{}');
+        let identityPickRole = 'A';
+        let identityMode = 'setup'; // 'setup' | 'switch'
+
+        // Day modal drafts
+        let activeDateKey = null;
+        let draftMoodA = null;
+        let draftMoodB = null;
+        let draftPhotoHer = null;
+        let draftPhotoHim = null;
+
+        // Background Upload Queue
+        let bgUploadQueue = [];
+        let bgUploadProcessing = false;
+        let uploadStatusBySlot = {};
+
+        // Google Drive State (Option A: One Shared Folder)
+        let driveClientId = localStorage.getItem(LS_DRIVE_CLIENT) || '';
+        let driveFolderId = localStorage.getItem(LS_DRIVE_FOLDER) || '';
+        let driveAccessToken = null;
+        let driveTokenClient = null;
+        let driveDataFileId = null;
+        let driveMonthFolderCache = {};
+        let driveBlobCache = {};
+        let driveSyncing = false;
+        let lastCelebratedMeet = null;
+
+        // ============================================================
+        // 2. UTILITIES (TOAST, CONFETTI, DATES, COMPRESSION)
+        // ============================================================
+        function showToast(msg, type = 'success') {
+            const container = document.getElementById('toastContainer');
+            const el = document.createElement('div');
+            const colorClass = type === 'error'
+                ? 'bg-rose-600 text-white'
+                : 'bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900';
+            el.className = `pointer-events-auto px-4 py-2.5 rounded-2xl text-xs font-semibold shadow-lg transition-all duration-300 ${colorClass}`;
+            el.textContent = msg;
+            container.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                el.style.transform = 'translateY(8px)';
+                setTimeout(() => el.remove(), 300);
+            }, 3000);
+        }
+
+        function triggerConfetti(count = 45) {
+            const colors = ['#ec4899', '#f59e0b', '#10b981', '#6366f1', '#f43f5e', '#fbbf24'];
+            for (let i = 0; i < count; i++) {
+                const p = document.createElement('div');
+                p.className = 'confetti-piece';
+                p.style.left = Math.random() * 100 + 'vw';
+                p.style.backgroundColor = colors[Math.floor(Math.random() * colors.length)];
+                p.style.animationDuration = (2.2 + Math.random() * 2) + 's';
+                p.style.animationDelay = (Math.random() * 0.4) + 's';
+                document.body.appendChild(p);
+                setTimeout(() => p.remove(), 4600);
+            }
+        }
+
+        function pad2(n) { return String(n).padStart(2, '0'); }
+
+        function formatDateKey(y, m, d) {
+            return `${y}-${pad2(m)}-${pad2(d)}`;
+        }
+
+        function formatPrettyDate(dateKey) {
+            const [y, m, d] = dateKey.split('-').map(Number);
+            return `${MONTH_SHORT[m - 1]} ${d}, ${y}`;
+        }
+
+        function getTodayKey2027() {
+            const now = new Date();
+            if (now.getFullYear() === YEAR) {
+                return formatDateKey(YEAR, now.getMonth() + 1, now.getDate());
+            }
+            return '2027-01-01';
+        }
+
+        function getMoodObj(moodId) {
+            return MOODS.find(m => m.id === moodId) || null;
+        }
+
+        function getMoodLabel(moodId) {
+            return (settings.moodLabels && settings.moodLabels[moodId]) || moodId;
+        }
+
+        function compressImageFile(file, maxDim = 960, quality = 0.72) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onerror = () => reject(new Error('Could not read image'));
+                reader.onload = () => {
+                    const img = new Image();
+                    img.onerror = () => reject(new Error('Invalid image'));
+                    img.onload = () => {
+                        let { width, height } = img;
+                        if (width > maxDim || height > maxDim) {
+                            if (width > height) {
+                                height = Math.round((height * maxDim) / width);
+                                width = maxDim;
+                            } else {
+                                width = Math.round((width * maxDim) / height);
+                                height = maxDim;
+                            }
+                        }
+                        const canvas = document.createElement('canvas');
+                        canvas.width = width;
+                        canvas.height = height;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, width, height);
+                        resolve(canvas.toDataURL('image/jpeg', quality));
+                    };
+                    img.src = reader.result;
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+
+        function loadLocalCache() {
+            try {
+                const rawEntries = localStorage.getItem(LS_ENTRIES_KEY);
+                if (rawEntries) entries = JSON.parse(rawEntries) || {};
+                const rawSettings = localStorage.getItem(LS_SETTINGS_KEY);
+                if (rawSettings) {
+                    const parsed = JSON.parse(rawSettings);
+                    settings = {
+                        ...JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),
+                        ...parsed,
+                        moodLabels: { ...DEFAULT_SETTINGS.moodLabels, ...(parsed.moodLabels || {}) },
+                        specialDays: { ...DEFAULT_SETTINGS.specialDays, ...(parsed.specialDays || {}) }
+                    };
+                }
+            } catch (err) {
+                console.warn('Local cache load error:', err);
+            }
+        }
+
+        function persistLocalCache() {
+            try {
+                localStorage.setItem(LS_SETTINGS_KEY, JSON.stringify(settings));
+                localStorage.setItem(LS_ENTRIES_KEY, JSON.stringify(entries));
+            } catch (err) {
+                // If localStorage is full due to many base64 photos, persist lean entries
+                try {
+                    const lean = {};
+                    Object.keys(entries).forEach(k => {
+                        const e = entries[k];
+                        lean[k] = {
+                            moodA: e.moodA || null,
+                            moodB: e.moodB || null,
+                            note: e.note || '',
+                            photoHerDriveId: e.photoHerDriveId || null,
+                            photoHimDriveId: e.photoHimDriveId || null,
+                            updatedAt: e.updatedAt || Date.now()
+                        };
+                    });
+                    localStorage.setItem(LS_ENTRIES_KEY, JSON.stringify(lean));
+                } catch (_) {}
+            }
+        }
+
+        function isPartnerMasked(entry, role) {
+            if (!activeRole || role === activeRole) return false;
+            const e = entry || {};
+            return !(e.moodA && e.moodB);
+        }
+
+        // ============================================================
+        // 3. GOOGLE DRIVE API v3 (OPTION A: ONE SHARED FOLDER)
+        // ============================================================
+        function getMonthFolderName(dateKey) {
+            const [y, m] = dateKey.split('-').map(Number);
+            return `${pad2(m)}_${MONTH_NAMES[m - 1]}_${y}`;
+        }
+
+        function getPhotoFileName(dateKey, role) {
+            const [y, m, d] = dateKey.split('-').map(Number);
+            const prefix = role === 'A' ? 'Her' : 'His';
+            return `${prefix}_${pad2(d)}_${pad2(m)}_${y}.jpg`;
+        }
+
+        function dataUrlToBlob(dataUrl) {
+            const [meta, base64] = dataUrl.split(',');
+            const mime = (meta.match(/:(.*?);/) || [])[1] || 'image/jpeg';
+            const bin = atob(base64);
+            const arr = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+            return new Blob([arr], { type: mime });
+        }
+
+        function updateDriveStatusUI(state = 'disconnected', subText = '') {
+            const dot = document.getElementById('driveStatusDot');
+            const label = document.getElementById('driveStatusLabel');
+            const mDot = document.getElementById('driveModalStatusDot');
+            const mTitle = document.getElementById('driveModalStatusTitle');
+            const mSub = document.getElementById('driveModalStatusSub');
+            const syncBtn = document.getElementById('driveSyncNowBtn');
+            const signInBtn = document.getElementById('driveSignInBtn');
+            const signOutBtn = document.getElementById('driveSignOutBtn');
+
+            if (state === 'connected') {
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+                label.textContent = 'Drive ✓';
+                mDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0';
+                mTitle.textContent = 'Drive: Connected ✓';
+                mSub.textContent = subText || 'Syncing to your shared folder.';
+                syncBtn.classList.remove('hidden');
+                signInBtn.textContent = 'Reconnect Google';
+                signOutBtn.classList.remove('hidden');
+            } else if (state === 'syncing') {
+                dot.className = 'w-2 h-2 rounded-full bg-amber-500 animate-pulse';
+                label.textContent = 'Syncing...';
+                mDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse shrink-0';
+                mTitle.textContent = 'Syncing with Google Drive...';
+                mSub.textContent = subText || 'Updating pixels_data.json & photos.';
+                syncBtn.classList.remove('hidden');
+            } else {
+                dot.className = 'w-2 h-2 rounded-full bg-stone-400';
+                label.textContent = 'Drive';
+                mDot.className = 'w-2.5 h-2.5 rounded-full bg-stone-400 shrink-0';
+                mTitle.textContent = 'Local only — Connect Drive';
+                mSub.textContent = subText || 'Photos & moods save locally until signed in.';
+                syncBtn.classList.add('hidden');
+                signInBtn.textContent = 'Sign in with Google';
+                signOutBtn.classList.add('hidden');
+            }
+        }
+
+        async function driveFetch(url, options = {}) {
+            if (!driveAccessToken) throw new Error('Not signed in to Google Drive');
+            const headers = new Headers(options.headers || {});
+            headers.set('Authorization', `Bearer ${driveAccessToken}`);
+            const res = await fetch(url, { ...options, headers });
+            if (!res.ok) {
+                if (res.status === 401) {
+                    driveAccessToken = null;
+                    updateDriveStatusUI('disconnected', 'Session expired — tap Sign in again.');
+                }
+                const errText = await res.text().catch(() => '');
+                throw new Error(`Drive API ${res.status}: ${errText.slice(0, 120)}`);
+            }
+            return res;
+        }
+
+        async function ensureDriveMonthFolder(dateKey) {
+            const folderName = getMonthFolderName(dateKey);
+            if (driveMonthFolderCache[folderName]) return driveMonthFolderCache[folderName];
+            if (!driveFolderId) throw new Error('Missing Shared Folder ID');
+
+            const q = encodeURIComponent(`name = '${folderName}' and mimeType = 'application/vnd.google-apps.folder' and '${driveFolderId}' in parents and trashed = false`);
+            const listRes = await driveFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&pageSize=5`);
+            const listData = await listRes.json();
+            if (listData.files && listData.files.length > 0) {
+                driveMonthFolderCache[folderName] = listData.files[0].id;
+                return listData.files[0].id;
+            }
+
+            const createRes = await driveFetch('https://www.googleapis.com/drive/v3/files?fields=id', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    name: folderName,
+                    mimeType: 'application/vnd.google-apps.folder',
+                    parents: [driveFolderId]
+                })
+            });
+            const created = await createRes.json();
+            driveMonthFolderCache[folderName] = created.id;
+            return created.id;
+        }
+
+        async function uploadPhotoToDrive(dateKey, role, dataUrl) {
+            const monthFolderId = await ensureDriveMonthFolder(dateKey);
+            const fileName = getPhotoFileName(dateKey, role);
+            const blob = dataUrlToBlob(dataUrl);
+
+            const q = encodeURIComponent(`name = '${fileName}' and '${monthFolderId}' in parents and trashed = false`);
+            const searchRes = await driveFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&pageSize=1`);
+            const searchData = await searchRes.json();
+            const existingId = searchData.files && searchData.files[0] ? searchData.files[0].id : null;
+
+            const metadata = existingId
+                ? { name: fileName, mimeType: 'image/jpeg' }
+                : { name: fileName, mimeType: 'image/jpeg', parents: [monthFolderId] };
+
+            const form = new FormData();
+            form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
+            form.append('file', blob, fileName);
+
+            const url = existingId
+                ? `https://www.googleapis.com/upload/drive/v3/files/${existingId}?uploadType=multipart&fields=id,name`
+                : `https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name`;
+
+            const res = await driveFetch(url, { method: existingId ? 'PATCH' : 'POST', body: form });
+            const result = await res.json();
+            driveBlobCache[result.id] = dataUrl;
+            return result.id;
+        }
+
+        async function fetchDrivePhotoUrl(fileId) {
+            if (!fileId) return null;
+            if (driveBlobCache[fileId]) return driveBlobCache[fileId];
+            if (!driveAccessToken) return null;
+            try {
+                const res = await driveFetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`);
+                const blob = await res.blob();
+                const objUrl = URL.createObjectURL(blob);
+                driveBlobCache[fileId] = objUrl;
+                return objUrl;
+            } catch (err) {
+                console.warn('Could not fetch Drive photo:', fileId, err);
+                return null;
+            }
+        }
+
+        function mergeDriveEntries(remoteEntries) {
+            const allKeys = new Set([...Object.keys(entries), ...Object.keys(remoteEntries || {})]);
+            allKeys.forEach(k => {
+                const local = entries[k] || {};
+                const remote = (remoteEntries || {})[k] || {};
+                const useRemote = (remote.updatedAt || 0) >= (local.updatedAt || 0);
+                entries[k] = {
+                    ...(useRemote ? local : remote),
+                    ...(useRemote ? remote : local),
+                    // Partner-Lock safe: never wipe an existing partner mood or Drive ID
+                    moodA: (local.moodA && !remote.moodA) ? local.moodA : (remote.moodA || local.moodA || null),
+                    moodB: (local.moodB && !remote.moodB) ? local.moodB : (remote.moodB || local.moodB || null),
+                    photoHerDriveId: remote.photoHerDriveId || local.photoHerDriveId || null,
+                    photoHimDriveId: remote.photoHimDriveId || local.photoHimDriveId || null,
+                    photoHer: local.photoHer || remote.photoHer || null,
+                    photoHim: local.photoHim || remote.photoHim || null
+                };
+            });
+        }
+
+        async function syncJsonWithDrive(direction = 'both') {
+            if (!driveAccessToken || !driveFolderId || driveSyncing) return;
+            driveSyncing = true;
+            updateDriveStatusUI('syncing');
+            try {
+                if (!driveDataFileId) {
+                    const q = encodeURIComponent(`name = 'pixels_data.json' and '${driveFolderId}' in parents and trashed = false`);
+                    const res = await driveFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)&pageSize=1`);
+                    const data = await res.json();
+                    if (data.files && data.files[0]) driveDataFileId = data.files[0].id;
+                }
+
+                if (driveDataFileId && (direction === 'pull' || direction === 'both')) {
+                    const fileRes = await driveFetch(`https://www.googleapis.com/drive/v3/files/${driveDataFileId}?alt=media`);
+                    const remoteJson = await fileRes.json().catch(() => null);
+                    if (remoteJson) {
+                        if (remoteJson.entries) mergeDriveEntries(remoteJson.entries);
+                        if (remoteJson.settings) {
+                            settings = {
+                                ...settings,
+                                ...remoteJson.settings,
+                                moodLabels: { ...settings.moodLabels, ...(remoteJson.settings.moodLabels || {}) },
+                                specialDays: { ...(settings.specialDays || {}), ...(remoteJson.settings.specialDays || {}) }
+                            };
+                        }
+                        persistLocalCache();
+                        renderAll();
+                    }
+                }
+
+                if (direction === 'push' || direction === 'both') {
+                    const leanEntries = {};
+                    Object.keys(entries).forEach(k => {
+                        const e = entries[k];
+                        leanEntries[k] = {
+                            moodA: e.moodA || null,
+                            moodB: e.moodB || null,
+                            note: e.note || '',
+                            photoHerDriveId: e.photoHerDriveId || null,
+                            photoHimDriveId: e.photoHimDriveId || null,
+                            updatedAt: e.updatedAt || Date.now()
+                        };
+                    });
+                    const payload = JSON.stringify({ version: '2027-drive-v1', updatedAt: Date.now(), settings, entries: leanEntries });
+                    const meta = driveDataFileId
+                        ? { name: 'pixels_data.json', mimeType: 'application/json' }
+                        : { name: 'pixels_data.json', mimeType: 'application/json', parents: [driveFolderId] };
+                    const form = new FormData();
+                    form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
+                    form.append('file', new Blob([payload], { type: 'application/json' }), 'pixels_data.json');
+                    const url = driveDataFileId
+                        ? `https://www.googleapis.com/upload/drive/v3/files/${driveDataFileId}?uploadType=multipart&fields=id`
+                        : `https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id`;
+                    const saveRes = await driveFetch(url, { method: driveDataFileId ? 'PATCH' : 'POST', body: form });
+                    const saved = await saveRes.json();
+                    driveDataFileId = saved.id;
+                }
+
+                const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                updateDriveStatusUI('connected', `Last synced at ${timeStr}`);
+            } catch (err) {
+                console.error('Drive sync error:', err);
+                updateDriveStatusUI(driveAccessToken ? 'connected' : 'disconnected', err.message);
+                showToast('Drive sync failed — check Folder ID & sharing', 'error');
+            } finally {
+                driveSyncing = false;
+            }
+        }
+
+        function signInWithGoogleDrive() {
+            const clientInput = document.getElementById('driveClientIdInput').value.trim();
+            const folderInput = document.getElementById('driveFolderIdInput').value.trim();
+            if (!clientInput || !folderInput) {
+                showToast('Enter both Client ID and Shared Folder ID', 'error');
+                return;
+            }
+            driveClientId = clientInput;
+            driveFolderId = folderInput;
+            localStorage.setItem(LS_DRIVE_CLIENT, driveClientId);
+            localStorage.setItem(LS_DRIVE_FOLDER, driveFolderId);
+
+            if (!window.google || !google.accounts || !google.accounts.oauth2) {
+                showToast('Google Sign-In is still loading — try again in a second', 'error');
+                return;
+            }
+            driveTokenClient = google.accounts.oauth2.initTokenClient({
+                client_id: driveClientId,
+                scope: DRIVE_SCOPE,
+                callback: async (res) => {
+                    if (res.error) {
+                        showToast('Google Sign-In cancelled', 'error');
+                        return;
+                    }
+                    driveAccessToken = res.access_token;
+                    updateDriveStatusUI('connected');
+                    showToast('Connected to Google Drive ✓');
+                    await syncJsonWithDrive('both');
+                }
+            });
+            driveTokenClient.requestAccessToken({ prompt: 'consent' });
+        }
+
+        function signOutGoogleDrive() {
+            if (driveAccessToken && window.google?.accounts?.oauth2) {
+                google.accounts.oauth2.revoke(driveAccessToken, () => {});
+            }
+            driveAccessToken = null;
+            driveDataFileId = null;
+            driveMonthFolderCache = {};
+            updateDriveStatusUI('disconnected', 'Signed out — working locally.');
+            showToast('Signed out of Google Drive');
+        }
+
+        // ============================================================
+        // 4. BACKGROUND PHOTO UPLOAD QUEUE
+        // ============================================================
+        function updateBgUploadPill() {
+            const pill = document.getElementById('bgUploadPill');
+            const text = document.getElementById('bgUploadPillText');
+            const count = bgUploadQueue.length + (bgUploadProcessing ? 1 : 0);
+            if (count > 0) {
+                pill.classList.remove('hidden');
+                text.textContent = `Uploading ${count} photo${count > 1 ? 's' : ''}...`;
+            } else {
+                pill.classList.add('hidden');
+            }
+        }
+
+        function enqueuePhotoUpload(dateKey, role, dataUrl) {
+            const slotKey = `${dateKey}_${role}`;
+            uploadStatusBySlot[slotKey] = 'uploading';
+            bgUploadQueue.push({ dateKey, role, dataUrl });
+            updateBgUploadPill();
+            if (!bgUploadProcessing) processBgUploadQueue();
+        }
+
+        async function processBgUploadQueue() {
+            if (bgUploadQueue.length === 0 || bgUploadProcessing) return;
+            bgUploadProcessing = true;
+            const task = bgUploadQueue.shift();
+            const slotKey = `${task.dateKey}_${task.role}`;
+            updateBgUploadPill();
+
+            try {
+                const prev = entries[task.dateKey] || {};
+                const photoField = task.role === 'A' ? 'photoHer' : 'photoHim';
+                const driveField = task.role === 'A' ? 'photoHerDriveId' : 'photoHimDriveId';
+                let uploadedId = prev[driveField] || null;
+
+                if (driveAccessToken && driveFolderId) {
+                    uploadedId = await uploadPhotoToDrive(task.dateKey, task.role, task.dataUrl);
+                }
+
+                entries[task.dateKey] = {
+                    ...prev,
+                    [photoField]: task.dataUrl,
+                    [driveField]: uploadedId,
+                    updatedAt: Date.now()
+                };
+                persistLocalCache();
+
+                if (driveAccessToken && driveFolderId) {
+                    await syncJsonWithDrive('push');
+                }
+
+                uploadStatusBySlot[slotKey] = 'synced';
+                if (activeDateKey === task.dateKey) renderDualPhotoSlots();
+                showToast(uploadedId ? `Uploaded ${getPhotoFileName(task.dateKey, task.role)} ✓` : 'Photo saved locally ✓');
+            } catch (err) {
+                console.error('Background upload error:', err);
+                uploadStatusBySlot[slotKey] = null;
+                showToast('Photo saved locally (Drive sync pending)', 'error');
+            } finally {
+                bgUploadProcessing = false;
+                updateBgUploadPill();
+                if (bgUploadQueue.length > 0) processBgUploadQueue();
+            }
+        }
+
+        // ============================================================
+        // 5. RENDERING: HEADER, LEGEND, GRID, STATS, COUNTDOWNS
+        // ============================================================
+        function renderHeaderState() {
+            document.getElementById('headerSubtitle').textContent = `${settings.nameA} & ${settings.nameB} · Shared nightly ritual`;
+            document.getElementById('legendHerName').textContent = `${settings.nameA} (Top-left)`;
+            document.getElementById('legendHimName').textContent = `${settings.nameB} (Bottom-right)`;
+
+            const dot = document.getElementById('activePartnerDot');
+            const label = document.getElementById('activePartnerLabel');
+            if (activeRole === 'B') {
+                dot.className = 'w-2 h-2 rounded-full bg-sky-500';
+                label.textContent = `Editing: ${settings.nameB} 🔒`;
+            } else {
+                dot.className = 'w-2 h-2 rounded-full bg-rose-500';
+                label.textContent = `Editing: ${settings.nameA} 🔒`;
+            }
+        }
+
+        function renderLegend() {
+            const container = document.getElementById('moodLegend');
+            container.innerHTML = MOODS.map(m => `
+                <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stone-50 dark:bg-stone-800/70 border border-stone-200/70 dark:border-stone-700/60 text-xs font-medium">
+                    <span class="w-3 h-3 rounded-full" style="background:${m.color}"></span>
+                    <span>${m.emoji} ${getMoodLabel(m.id)}</span>
+                </div>
+            `).join('');
+        }
+
+        function renderGrid() {
+            const container = document.getElementById('yearGridContainer');
+            const todayKey = getTodayKey2027();
+            const meetDate = settings.nextMeetDate || '';
+
+            let html = '';
+            for (let m = 1; m <= 12; m++) {
+                const daysInMonth = new Date(YEAR, m, 0).getDate();
+                html += `<div class="rounded-2xl bg-stone-50/70 dark:bg-stone-900/40 border border-stone-200/60 dark:border-stone-800 p-3">
+                    <div class="flex items-center justify-between mb-2">
+                        <h3 class="font-serif text-sm font-semibold text-stone-800 dark:text-stone-100">${MONTH_NAMES[m - 1]}</h3>
+                        <span class="text-[10px] text-stone-400 font-medium">${daysInMonth}d</span>
+                    </div>
+                    <div class="grid grid-cols-7 gap-1">`;
+
+                for (let d = 1; d <= daysInMonth; d++) {
+                    const key = formatDateKey(YEAR, m, d);
+                    const e = entries[key] || {};
+                    const maskA = isPartnerMasked(e, 'A');
+                    const maskB = isPartnerMasked(e, 'B');
+                    const moodA = !maskA && e.moodA ? getMoodObj(e.moodA) : null;
+                    const moodB = !maskB && e.moodB ? getMoodObj(e.moodB) : null;
+                    const colorA = moodA ? moodA.color : (maskA && e.moodA ? '#a8a29e' : 'var(--empty-cell, #e7e5e4)');
+                    const colorB = moodB ? moodB.color : (maskB && e.moodB ? '#a8a29e' : 'var(--empty-cell, #e7e5e4)');
+                    const isSpecial = !!settings.specialDays[key];
+                    const isMeet = meetDate === key;
+                    const isToday = key === todayKey;
+                    const hasPhoto = !!(e.photoHer || e.photoHim || e.photoHerDriveId || e.photoHimDriveId);
+
+                    let ringClass = '';
+                    if (isMeet) ringClass = 'meet-ring';
+                    else if (isSpecial) ringClass = 'special-ring';
+                    else if (isToday) ringClass = 'ring-2 ring-stone-900 dark:ring-white';
+
+                    const titleTip = [
+                        formatPrettyDate(key),
+                        isSpecial ? settings.specialDays[key] : '',
+                        isMeet ? '✈️ Next Meet Day!' : ''
+                    ].filter(Boolean).join(' · ');
+
+                    html += `<div class="pixel-cell rounded-md ${ringClass}" data-date="${key}" title="${titleTip}">
+                        <div class="pixel-half-a" style="background-color:${colorA}"></div>
+                        <div class="pixel-half-b" style="background-color:${colorB}"></div>
+                        <div class="pixel-divider"></div>
+                        <span class="relative z-10 flex items-center justify-center w-full h-full text-[9px] font-bold ${moodA || moodB ? 'text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.65)]' : 'text-stone-500 dark:text-stone-400'}">${isMeet ? '✈️' : d}</span>
+                        ${hasPhoto ? '<span class="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-white shadow z-10"></span>' : ''}
+                    </div>`;
+                }
+                html += `</div></div>`;
+            }
+            container.innerHTML = html;
+
+            container.querySelectorAll('.pixel-cell').forEach(cell => {
+                cell.addEventListener('click', () => openDayModal(cell.dataset.date));
+            });
+        }
+
+        function computeCoupleStreak() {
+            const keys = Object.keys(entries).filter(k => entries[k]?.moodA && entries[k]?.moodB).sort();
+            if (keys.length === 0) return 0;
+            let best = 1;
+            let current = 1;
+            for (let i = 1; i < keys.length; i++) {
+                const prev = new Date(keys[i - 1] + 'T00:00:00');
+                const curr = new Date(keys[i] + 'T00:00:00');
+                const diff = Math.round((curr - prev) / 86400000);
+                if (diff === 1) {
+                    current++;
+                    if (current > best) best = current;
+                } else {
+                    current = 1;
+                }
+            }
+            return best;
+        }
+
+        function renderStatsAndStreaks() {
+            const countA = { bad: 0, sad: 0, okayish: 0, good: 0, best: 0 };
+            const countB = { bad: 0, sad: 0, okayish: 0, good: 0, best: 0 };
+            let totalA = 0, totalB = 0, bothDays = 0, syncDays = 0;
+
+            Object.values(entries).forEach(e => {
+                if (e.moodA && countA[e.moodA] !== undefined) { countA[e.moodA]++; totalA++; }
+                if (e.moodB && countB[e.moodB] !== undefined) { countB[e.moodB]++; totalB++; }
+                if (e.moodA && e.moodB) {
+                    bothDays++;
+                    if (e.moodA === e.moodB) syncDays++;
+                }
+            });
+
+            const syncPct = bothDays > 0 ? Math.round((syncDays / bothDays) * 100) : null;
+            document.getElementById('syncScorePill').textContent = syncPct !== null ? `Sync Score: ${syncPct}% (${syncDays}/${bothDays})` : 'Sync Score: —%';
+
+            document.getElementById('statsHerTitle').textContent = `${settings.nameA}'s Mood Summary (${totalA})`;
+            document.getElementById('statsHimTitle').textContent = `${settings.nameB}'s Mood Summary (${totalB})`;
+
+            const makeBars = (counts, total) => MOODS.map(m => {
+                const c = counts[m.id] || 0;
+                const pct = total > 0 ? Math.round((c / total) * 100) : 0;
+                return `<div class="space-y-1">
+                    <div class="flex justify-between text-xs">
+                        <span class="font-medium">${m.emoji} ${getMoodLabel(m.id)}</span>
+                        <span class="text-stone-500 dark:text-stone-400 tabular-nums">${c} (${pct}%)</span>
+                    </div>
+                    <div class="h-2 rounded-full bg-stone-100 dark:bg-stone-800 overflow-hidden">
+                        <div class="h-full rounded-full transition-all duration-500" style="width:${pct}%; background:${m.color}"></div>
+                    </div>
+                </div>`;
+            }).join('');
+
+            document.getElementById('statsHerBars').innerHTML = makeBars(countA, totalA);
+            document.getElementById('statsHimBars').innerHTML = makeBars(countB, totalB);
+
+            const streak = computeCoupleStreak();
+            document.getElementById('streakCount').textContent = streak;
+            const nextM = MILESTONES.find(ms => ms > streak) || 365;
+            const pct = Math.min(100, Math.round((streak / nextM) * 100));
+            document.getElementById('nextMilestoneLabel').textContent = `Next milestone: ${nextM} days`;
+            document.getElementById('streakPercentLabel').textContent = `${pct}%`;
+            document.getElementById('streakProgressBar').style.width = `${pct}%`;
+
+            document.getElementById('milestoneBadgesRow').innerHTML = MILESTONES.map(ms => {
+                const earned = streak >= ms;
+                return `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold ${earned ? 'bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300' : 'bg-stone-100 dark:bg-stone-800 text-stone-400'}">${ms}d</span>`;
+            }).join('');
+
+            // Today status hint
+            const tk = getTodayKey2027();
+            const te = entries[tk] || {};
+            const statusText = document.getElementById('todayStatusText');
+            if (te.moodA && te.moodB) statusText.textContent = 'Both of you checked in today! 🎉';
+            else if (te.moodA) statusText.textContent = `${settings.nameA} checked in — waiting for ${settings.nameB}.`;
+            else if (te.moodB) statusText.textContent = `${settings.nameB} checked in — waiting for ${settings.nameA}.`;
+            else statusText.textContent = 'Tap the button to color your half for today.';
+        }
+
+        function updateTenPmCountdown() {
+            const now = new Date();
+            const target = new Date(now);
+            target.setHours(22, 0, 0, 0);
+            if (now >= target) target.setDate(target.getDate() + 1);
+            const diff = Math.max(0, target - now);
+            const h = Math.floor(diff / 3600000);
+            const m = Math.floor((diff % 3600000) / 60000);
+            const s = Math.floor((diff % 60000) / 1000);
+            document.getElementById('tenPmCountdown').textContent = `${pad2(h)}:${pad2(m)}:${pad2(s)}`;
+        }
+
+        function renderMeetCountdown() {
+            const dateStr = settings.nextMeetDate;
+            const titleEl = document.getElementById('meetTitle');
+            const noteEl = document.getElementById('meetNoteDisplay');
+            const boxes = document.getElementById('meetTimerBoxes');
+            const btn = document.getElementById('openMeetModalBtn');
+
+            if (!dateStr) {
+                titleEl.textContent = 'No date set yet';
+                noteEl.textContent = 'Set your next meeting date to start the countdown and mark it on the 2027 grid.';
+                boxes.classList.add('hidden');
+                btn.textContent = 'Set Date';
+                return;
+            }
+
+            btn.textContent = 'Edit Date';
+            const timePart = settings.nextMeetTime || '00:00';
+            const target = new Date(`${dateStr}T${timePart}:00`);
+            const now = new Date();
+            const diff = target - now;
+
+            titleEl.textContent = formatPrettyDate(dateStr) + (settings.nextMeetTime ? ` · ${settings.nextMeetTime}` : '');
+            noteEl.textContent = settings.nextMeetNote || 'Counting down every second until we meet again.';
+
+            if (diff <= 0) {
+                boxes.classList.remove('hidden');
+                document.getElementById('meetDays').textContent = '0';
+                document.getElementById('meetHours').textContent = '00';
+                document.getElementById('meetMins').textContent = '00';
+                document.getElementById('meetSecs').textContent = '00';
+                titleEl.textContent = `🎉 It's Meeting Day! (${formatPrettyDate(dateStr)})`;
+                if (lastCelebratedMeet !== dateStr) {
+                    lastCelebratedMeet = dateStr;
+                    triggerConfetti(60);
+                }
+                return;
+            }
+
+            boxes.classList.remove('hidden');
+            const d = Math.floor(diff / 86400000);
+            const h = Math.floor((diff % 86400000) / 3600000);
+            const m = Math.floor((diff % 3600000) / 60000);
+            const s = Math.floor((diff % 60000) / 1000);
+            document.getElementById('meetDays').textContent = d;
+            document.getElementById('meetHours').textContent = pad2(h);
+            document.getElementById('meetMins').textContent = pad2(m);
+            document.getElementById('meetSecs').textContent = pad2(s);
+        }
+
+        function renderAll() {
+            renderHeaderState();
+            renderLegend();
+            renderGrid();
+            renderStatsAndStreaks();
+            renderMeetCountdown();
+        }
+
+        // ============================================================
+        // 6. DAY MODAL (PARTNER LOCK + BLIND REVEAL + DUAL PHOTOS)
+        // ============================================================
+        function openDayModal(dateKey) {
+            if (!activeRole) {
+                openIdentityModal('setup');
+                return;
+            }
+            activeDateKey = dateKey;
+            const e = entries[dateKey] || {};
+            draftMoodA = e.moodA || null;
+            draftMoodB = e.moodB || null;
+            draftPhotoHer = e.photoHer || (e.photoHerDriveId ? driveBlobCache[e.photoHerDriveId] : null) || null;
+            draftPhotoHim = e.photoHim || (e.photoHimDriveId ? driveBlobCache[e.photoHimDriveId] : null) || null;
+
+            document.getElementById('dayModalTitle').textContent = formatPrettyDate(dateKey);
+            const specialBadge = document.getElementById('dayModalSpecialBadge');
+            if (settings.specialDays[dateKey]) {
+                specialBadge.textContent = settings.specialDays[dateKey];
+                specialBadge.classList.remove('hidden');
+            } else {
+                specialBadge.classList.add('hidden');
+            }
+
+            document.getElementById('dailyNoteInput').value = e.note || '';
+            document.getElementById('modalLabelA').textContent = settings.nameA;
+            document.getElementById('modalLabelB').textContent = settings.nameB;
+            document.getElementById('photoLabelA').textContent = settings.nameA;
+            document.getElementById('photoLabelB').textContent = settings.nameB;
+
+            renderModalMoodControls();
+            renderDualPhotoSlots();
+            hydrateModalDrivePhotos(dateKey);
+
+            const modal = document.getElementById('dayModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeDayModal() {
+            const modal = document.getElementById('dayModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            activeDateKey = null;
+        }
+
+        async function hydrateModalDrivePhotos(dateKey) {
+            if (!driveAccessToken) return;
+            const e = entries[dateKey] || {};
+            let updated = false;
+            if (!draftPhotoHer && e.photoHerDriveId) {
+                const url = await fetchDrivePhotoUrl(e.photoHerDriveId);
+                if (url && activeDateKey === dateKey) { draftPhotoHer = url; updated = true; }
+            }
+            if (!draftPhotoHim && e.photoHimDriveId) {
+                const url = await fetchDrivePhotoUrl(e.photoHimDriveId);
+                if (url && activeDateKey === dateKey) { draftPhotoHim = url; updated = true; }
+            }
+            if (updated && activeDateKey === dateKey) renderDualPhotoSlots();
+        }
+
+        function renderModalMoodControls() {
+            const e = entries[activeDateKey] || {};
+            const build = (role, selected, containerId, cardId, lockId, clearId) => {
+                const unlocked = activeRole === role;
+                const masked = isPartnerMasked(e, role);
+                const card = document.getElementById(cardId);
+                const lockBadge = document.getElementById(lockId);
+                const clearBtn = document.getElementById(clearId);
+                const container = document.getElementById(containerId);
+
+                card.classList.toggle('opacity-70', !unlocked);
+                lockBadge.textContent = unlocked ? '✏️ Your side' : `🔒 Locked — only ${role === 'A' ? settings.nameA : settings.nameB}`;
+                lockBadge.className = unlocked
+                    ? 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                    : 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-stone-200/80 dark:bg-stone-700 text-stone-600 dark:text-stone-300';
+                clearBtn.classList.toggle('hidden', !unlocked);
+
+                if (masked) {
+                    container.innerHTML = `<div class="col-span-5 py-3 text-center text-xs font-medium text-stone-500 dark:text-stone-400">🙈 Hidden until both check in</div>`;
+                    return;
+                }
+
+                container.innerHTML = MOODS.map(m => {
+                    const active = selected === m.id;
+                    return `<button type="button" ${unlocked ? '' : 'disabled'} data-role="${role}" data-mood="${m.id}"
+                        class="mood-pick-btn py-2 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold border transition ${active ? 'text-white scale-105 shadow-sm border-transparent' : 'bg-white dark:bg-stone-900/50 border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300'} ${unlocked ? 'cursor-pointer hover:scale-105' : 'cursor-not-allowed'}"
+                        style="${active ? `background:${m.color}` : ''}">
+                        <span class="text-base">${m.emoji}</span>
+                        <span class="truncate max-w-full px-0.5">${getMoodLabel(m.id)}</span>
+                    </button>`;
+                }).join('');
+
+                if (unlocked) {
+                    container.querySelectorAll('.mood-pick-btn').forEach(btn => {
+                        btn.addEventListener('click', () => {
+                            if (role === 'A') draftMoodA = btn.dataset.mood;
+                            else draftMoodB = btn.dataset.mood;
+                            renderModalMoodControls();
+                        });
+                    });
+                }
+            };
+
+            build('A', draftMoodA, 'moodButtonsA', 'moodCardA', 'lockBadgeA', 'clearMoodABtn');
+            build('B', draftMoodB, 'moodButtonsB', 'moodCardB', 'lockBadgeB', 'clearMoodBBtn');
+        }
+
+        function renderDualPhotoSlots() {
+            const e = entries[activeDateKey] || {};
+            const renderSlot = (role, src, previewId, controlsId, statusId, removeId) => {
+                const unlocked = activeRole === role;
+                const masked = isPartnerMasked(e, role);
+                const preview = document.getElementById(previewId);
+                const controls = document.getElementById(controlsId);
+                const statusEl = document.getElementById(statusId);
+                const removeBtn = document.getElementById(removeId);
+
+                controls.classList.toggle('hidden', !unlocked);
+                removeBtn.classList.toggle('hidden', !unlocked || !src);
+
+                const slotState = uploadStatusBySlot[`${activeDateKey}_${role}`];
+                if (slotState === 'uploading') statusEl.textContent = 'Uploading...';
+                else if (slotState === 'synced') statusEl.textContent = 'Synced ✓';
+                else if (src) statusEl.textContent = (e[role === 'A' ? 'photoHerDriveId' : 'photoHimDriveId']) ? 'On Drive ✓' : 'Local';
+                else statusEl.textContent = '';
+
+                if (masked) {
+                    preview.innerHTML = `<span class="text-2xl mb-1">🙈</span><span class="text-[11px] font-medium px-2 text-center">Hidden until both check in</span>`;
+                    preview.onclick = null;
+                } else if (src) {
+                    preview.innerHTML = `<img src="${src}" alt="Daily photo" class="w-full h-full object-cover">`;
+                    preview.onclick = () => openLightbox(activeDateKey, role, src);
+                } else {
+                    preview.innerHTML = `<span class="text-2xl mb-1">📷</span><span>No photo yet</span>`;
+                    preview.onclick = null;
+                }
+            };
+
+            renderSlot('A', draftPhotoHer, 'photoPreviewA', 'photoControlsA', 'photoStatusA', 'removePhotoABtn');
+            renderSlot('B', draftPhotoHim, 'photoPreviewB', 'photoControlsB', 'photoStatusB', 'removePhotoBBtn');
+        }
+
+        async function handlePhotoSelected(role, file) {
+            if (!file || activeRole !== role || !activeDateKey) return;
+            try {
+                const compressed = await compressImageFile(file);
+                if (role === 'A') draftPhotoHer = compressed;
+                else draftPhotoHim = compressed;
+                renderDualPhotoSlots();
+                enqueuePhotoUpload(activeDateKey, role, compressed);
+            } catch (err) {
+                showToast('Could not process photo', 'error');
+            }
+        }
+
+        function saveActiveDay() {
+            if (!activeDateKey || !activeRole) return;
+            const prev = entries[activeDateKey] || {};
+            // Strict Partner Lock: only update the active partner's mood, preserve the other partner's mood
+            const newMoodA = activeRole === 'A' ? draftMoodA : (prev.moodA || null);
+            const newMoodB = activeRole === 'B' ? draftMoodB : (prev.moodB || null);
+
+            entries[activeDateKey] = {
+                ...prev,
+                moodA: newMoodA,
+                moodB: newMoodB,
+                photoHer: activeRole === 'A' ? draftPhotoHer : (prev.photoHer || null),
+                photoHim: activeRole === 'B' ? draftPhotoHim : (prev.photoHim || null),
+                note: document.getElementById('dailyNoteInput').value.trim(),
+                updatedAt: Date.now()
+            };
+
+            const hadBoth = !!(prev.moodA && prev.moodB);
+            const nowBoth = !!(newMoodA && newMoodB);
+
+            persistLocalCache();
+            renderAll();
+            closeDayModal();
+
+            if (!hadBoth && nowBoth) {
+                triggerConfetti(50);
+                showToast('Both checked in! Today is revealed 🎉');
+            } else {
+                showToast('Saved your entry ✓');
+            }
+
+            if (driveAccessToken && driveFolderId) {
+                syncJsonWithDrive('push');
+            }
+        }
+
+        // ============================================================
+        // 7. IDENTITY / PARTNER LOCK MODAL
+        // ============================================================
+        function openIdentityModal(mode = 'setup') {
+            identityMode = mode;
+            document.getElementById('pickRoleLabelA').textContent = settings.nameA;
+            document.getElementById('pickRoleLabelB').textContent = settings.nameB;
+            document.getElementById('identityPinInput').value = '';
+
+            if (mode === 'switch') {
+                document.getElementById('identityEyebrow').textContent = 'Switch Partner';
+                document.getElementById('identityTitle').textContent = 'Enter Partner PIN';
+                document.getElementById('identitySubtitle').textContent = 'Select the partner to switch to and enter their 4-digit PIN.';
+                document.getElementById('cancelIdentityBtn').classList.remove('hidden');
+            } else {
+                document.getElementById('identityEyebrow').textContent = 'Partner Lock';
+                document.getElementById('identityTitle').textContent = 'Who is checking in?';
+                document.getElementById('identitySubtitle').textContent = 'Pick your side and set a 4-digit PIN so neither of you edits the other half.';
+                document.getElementById('cancelIdentityBtn').classList.add('hidden');
+            }
+
+            updateIdentityRoleHighlight();
+            const modal = document.getElementById('identityModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function updateIdentityRoleHighlight() {
+            document.querySelectorAll('.pick-role-btn').forEach(btn => {
+                const isSel = btn.dataset.pickRole === identityPickRole;
+                btn.classList.toggle('border-rose-500', isSel && identityPickRole === 'A');
+                btn.classList.toggle('border-sky-500', isSel && identityPickRole === 'B');
+                btn.classList.toggle('bg-rose-50/70', isSel && identityPickRole === 'A');
+                btn.classList.toggle('bg-sky-50/70', isSel && identityPickRole === 'B');
+                btn.classList.toggle('dark:bg-rose-950/30', isSel && identityPickRole === 'A');
+                btn.classList.toggle('dark:bg-sky-950/30', isSel && identityPickRole === 'B');
+            });
+        }
+
+        function confirmIdentity() {
+            const pin = document.getElementById('identityPinInput').value.trim();
+            if (!/^\d{4}$/.test(pin)) {
+                showToast('Please enter a 4-digit PIN', 'error');
+                return;
+            }
+            const existingPin = partnerPins[identityPickRole];
+            if (existingPin && existingPin !== pin) {
+                showToast('Incorrect PIN for this partner', 'error');
+                return;
+            }
+            partnerPins[identityPickRole] = pin;
+            localStorage.setItem(LS_PINS_KEY, JSON.stringify(partnerPins));
+            activeRole = identityPickRole;
+            localStorage.setItem(LS_ROLE_KEY, activeRole);
+
+            const modal = document.getElementById('identityModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            renderAll();
+            showToast(`Unlocked ${activeRole === 'A' ? settings.nameA : settings.nameB}'s side 🔒`);
+        }
+
+        // ============================================================
+        // 8. GALLERY, LIGHTBOX, WRAPPED, SHARE & EXPORT
+        // ============================================================
+        function openLightbox(dateKey, role, src) {
+            const e = entries[dateKey] || {};
+            const moodId = role === 'A' ? e.moodA : e.moodB;
+            const mood = getMoodObj(moodId);
+            document.getElementById('lightboxImg').src = src;
+            document.getElementById('lightboxAuthorBadge').textContent = role === 'A' ? settings.nameA : settings.nameB;
+            document.getElementById('lightboxDate').textContent = formatPrettyDate(dateKey);
+            const mb = document.getElementById('lightboxMoodBadge');
+            if (mood) {
+                mb.textContent = `${mood.emoji} ${getMoodLabel(mood.id)}`;
+                mb.style.background = mood.color;
+                mb.classList.remove('hidden');
+            } else {
+                mb.classList.add('hidden');
+            }
+            document.getElementById('lightboxNote').textContent = e.note || '';
+            const lb = document.getElementById('lightboxModal');
+            lb.classList.remove('hidden');
+            lb.classList.add('flex');
+        }
+
+        function renderGallery() {
+            const owner = document.getElementById('galleryOwnerFilter').value;
+            const month = document.getElementById('galleryMonthFilter').value;
+            const grid = document.getElementById('galleryGrid');
+            const items = [];
+
+            Object.keys(entries).sort().reverse().forEach(k => {
+                if (month !== 'all' && k.slice(5, 7) !== month) return;
+                const e = entries[k];
+                if ((owner === 'all' || owner === 'A') && !isPartnerMasked(e, 'A')) {
+                    const src = e.photoHer || (e.photoHerDriveId ? driveBlobCache[e.photoHerDriveId] : null);
+                    if (src) items.push({ dateKey: k, role: 'A', src });
+                }
+                if ((owner === 'all' || owner === 'B') && !isPartnerMasked(e, 'B')) {
+                    const src = e.photoHim || (e.photoHimDriveId ? driveBlobCache[e.photoHimDriveId] : null);
+                    if (src) items.push({ dateKey: k, role: 'B', src });
+                }
+            });
+
+            if (items.length === 0) {
+                grid.innerHTML = `<div class="col-span-full py-12 text-center text-sm text-stone-400">No photos found yet for this filter. Snap a daily camera memory to start your Polaroid wall!</div>`;
+                return;
+            }
+
+            grid.innerHTML = items.map((it, idx) => `
+                <div class="polaroid cursor-pointer hover:scale-[1.03] transition" data-idx="${idx}">
+                    <img src="${it.src}" alt="${it.dateKey}" class="w-full aspect-square object-cover rounded-lg">
+                    <div class="pt-1.5 px-1 flex items-center justify-between text-[10px]">
+                        <span class="font-semibold ${it.role === 'A' ? 'text-rose-500' : 'text-sky-500'}">${it.role === 'A' ? settings.nameA : settings.nameB}</span>
+                        <span class="font-serif italic text-stone-500">${formatPrettyDate(it.dateKey)}</span>
+                    </div>
+                </div>
+            `).join('');
+
+            grid.querySelectorAll('.polaroid').forEach(el => {
+                el.addEventListener('click', () => {
+                    const it = items[Number(el.dataset.idx)];
+                    openLightbox(it.dateKey, it.role, it.src);
+                });
+            });
+        }
+
+        function renderWrapped() {
+            const period = document.getElementById('wrappedPeriodSelect').value;
+            const body = document.getElementById('wrappedBody');
+            const filtered = Object.entries(entries).filter(([k]) => period === 'year' || k.slice(5, 7) === period);
+            let loggedA = 0, loggedB = 0, both = 0, synced = 0, notes = [];
+            filtered.forEach(([k, e]) => {
+                if (e.moodA) loggedA++;
+                if (e.moodB) loggedB++;
+                if (e.moodA && e.moodB) { both++; if (e.moodA === e.moodB) synced++; }
+                if (e.note) notes.push({ k, note: e.note });
+            });
+            const syncPct = both > 0 ? Math.round((synced / both) * 100) : 0;
+            const title = period === 'year' ? '2027 Year in Pixels' : `${MONTH_NAMES[Number(period) - 1]} 2027`;
+
+            body.innerHTML = `
+                <div class="rounded-3xl p-5 bg-gradient-to-br from-rose-500 via-amber-500 to-pink-500 text-white text-center space-y-2 shadow-md">
+                    <p class="text-[11px] uppercase tracking-widest opacity-90">${settings.nameA} &amp; ${settings.nameB}</p>
+                    <h4 class="font-serif text-2xl font-bold">${title}</h4>
+                    <div class="grid grid-cols-3 gap-2 pt-2">
+                        <div class="bg-white/20 rounded-2xl p-2.5"><p class="text-xl font-bold">${loggedA}</p><p class="text-[10px]">${settings.nameA} Days</p></div>
+                        <div class="bg-white/20 rounded-2xl p-2.5"><p class="text-xl font-bold">${loggedB}</p><p class="text-[10px]">${settings.nameB} Days</p></div>
+                        <div class="bg-white/20 rounded-2xl p-2.5"><p class="text-xl font-bold">${syncPct}%</p><p class="text-[10px]">Mood Sync</p></div>
+                    </div>
+                </div>
+                <div class="space-y-2">
+                    <p class="text-xs font-semibold text-stone-700 dark:text-stone-200">Recent Highlighted Notes (${notes.length})</p>
+                    ${notes.length === 0 ? '<p class="text-xs text-stone-400">No notes saved for this period yet.</p>' : notes.slice(-4).reverse().map(n => `
+                        <div class="p-3 rounded-2xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200/70 dark:border-stone-700/60 text-xs">
+                            <p class="font-serif italic text-stone-500 text-[11px]">${formatPrettyDate(n.k)}</p>
+                            <p class="text-stone-800 dark:text-stone-100 mt-0.5">${n.note}</p>
+                        </div>
+                    `).join('')}
+                </div>`;
+        }
+
+        function downloadWrappedPng() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1080; canvas.height = 1350;
+            const ctx = canvas.getContext('2d');
+            const grad = ctx.createLinearGradient(0, 0, 1080, 1350);
+            grad.addColorStop(0, '#f43f5e'); grad.addColorStop(0.5, '#f59e0b'); grad.addColorStop(1, '#ec4899');
+            ctx.fillStyle = grad; ctx.fillRect(0, 0, 1080, 1350);
+            ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center';
+            ctx.font = 'bold 42px sans-serif'; ctx.fillText(`${settings.nameA} & ${settings.nameB}`, 540, 260);
+            ctx.font = 'italic 76px Georgia, serif'; ctx.fillText('Year in Pixels 2027', 540, 360);
+            const both = Object.values(entries).filter(e => e.moodA && e.moodB);
+            const synced = both.filter(e => e.moodA === e.moodB).length;
+            const pct = both.length ? Math.round((synced / both.length) * 100) : 0;
+            ctx.font = 'bold 110px sans-serif'; ctx.fillText(`${pct}%`, 540, 680);
+            ctx.font = '40px sans-serif'; ctx.fillText('Mood Sync Score', 540, 745);
+            ctx.font = '36px sans-serif'; ctx.fillText(`Best Couple Streak: ${computeCoupleStreak()} days`, 540, 880);
+            ctx.font = 'italic 30px Georgia, serif'; ctx.fillText('Checked in nightly at 10:00 PM ♥', 540, 1180);
+
+            const a = document.createElement('a');
+            a.download = 'Year-in-Pixels-2027-Wrapped.png';
+            a.href = canvas.toDataURL('image/png');
+            a.click();
+            showToast('Downloaded Story PNG ✓');
+        }
+
+        function exportPosterPng() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1600; canvas.height = 1200;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#FAF7F2'; ctx.fillRect(0, 0, 1600, 1200);
+            ctx.fillStyle = '#1c1917'; ctx.textAlign = 'center';
+            ctx.font = 'bold 54px Georgia, serif';
+            ctx.fillText(`${settings.nameA} & ${settings.nameB} — 2027 in Pixels`, 800, 90);
+
+            const cols = 4, padX = 70, padY = 140, cellW = 46, gap = 5, monthW = 365, monthH = 310;
+            for (let m = 1; m <= 12; m++) {
+                const col = (m - 1) % cols;
+                const row = Math.floor((m - 1) / cols);
+                const ox = padX + col * monthW;
+                const oy = padY + row * monthH;
+                ctx.fillStyle = '#44403c'; ctx.textAlign = 'left'; ctx.font = 'bold 22px sans-serif';
+                ctx.fillText(MONTH_NAMES[m - 1], ox, oy);
+
+                const days = new Date(YEAR, m, 0).getDate();
+                for (let d = 1; d <= days; d++) {
+                    const cx = ox + ((d - 1) % 7) * (cellW + gap);
+                    const cy = oy + 14 + Math.floor((d - 1) / 7) * (cellW + gap);
+                    const e = entries[formatDateKey(YEAR, m, d)] || {};
+                    const cA = getMoodObj(e.moodA)?.color || '#e7e5e4';
+                    const cB = getMoodObj(e.moodB)?.color || '#e7e5e4';
+
+                    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + cellW, cy); ctx.lineTo(cx, cy + cellW); ctx.closePath();
+                    ctx.fillStyle = cA; ctx.fill();
+                    ctx.beginPath(); ctx.moveTo(cx + cellW, cy); ctx.lineTo(cx + cellW, cy + cellW); ctx.lineTo(cx, cy + cellW); ctx.closePath();
+                    ctx.fillStyle = cB; ctx.fill();
+                }
+            }
+            const a = document.createElement('a');
+            a.download = 'Year-in-Pixels-2027-Poster.png';
+            a.href = canvas.toDataURL('image/png');
+            a.click();
+            showToast('Downloaded Printable 2027 Poster ✓');
+        }
+
+        function exportJsonBackup() {
+            const blob = new Blob([JSON.stringify({ version: '2027-v2', exportedAt: new Date().toISOString(), settings, entries }, null, 2)], { type: 'application/json' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'Year-in-Pixels-2027-Backup.json';
+            a.click();
+            showToast('Backup JSON downloaded ✓');
+        }
+
+        function importJsonBackup(file) {
+            const reader = new FileReader();
+            reader.onload = () => {
+                try {
+                    const parsed = JSON.parse(reader.result);
+                    if (parsed.settings) settings = { ...settings, ...parsed.settings };
+                    if (parsed.entries) entries = { ...entries, ...parsed.entries };
+                    persistLocalCache();
+                    renderAll();
+                    showToast('Backup restored successfully ✓');
+                } catch (err) {
+                    showToast('Invalid JSON backup file', 'error');
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        function openShareModal() {
+            const base = window.location.origin + window.location.pathname;
+            document.getElementById('shareLinkHer').value = `${base}?partner=her`;
+            document.getElementById('shareLinkHim').value = `${base}?partner=him`;
+            document.getElementById('shareLinkShared').value = base;
+            const m = document.getElementById('shareModal');
+            m.classList.remove('hidden'); m.classList.add('flex');
+        }
+
+        function renderSettingsSpecialDays() {
+            const list = document.getElementById('specialDaysList');
+            const keys = Object.keys(settings.specialDays || {}).sort();
+            list.innerHTML = keys.map(k => `
+                <div class="flex items-center justify-between px-3 py-1.5 rounded-xl bg-stone-50 dark:bg-stone-800/70 text-xs">
+                    <span><strong>${formatPrettyDate(k)}</strong> — ${settings.specialDays[k]}</span>
+                    <button type="button" data-del-special="${k}" class="text-rose-500 hover:underline text-[11px] font-semibold">Remove</button>
+                </div>
+            `).join('');
+            list.querySelectorAll('[data-del-special]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    delete settings.specialDays[btn.dataset.delSpecial];
+                    renderSettingsSpecialDays();
+                });
+            });
+        }
+
+        function openSettingsModal() {
+            document.getElementById('setNameA').value = settings.nameA;
+            document.getElementById('setNameB').value = settings.nameB;
+            document.getElementById('settingsMoodLabels').innerHTML = MOODS.map(m => `
+                <div class="flex items-center gap-2">
+                    <span class="w-4 h-4 rounded-full shrink-0" style="background:${m.color}"></span>
+                    <input type="text" data-mood-label="${m.id}" value="${getMoodLabel(m.id)}" class="flex-1 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 px-2.5 py-1.5 text-xs">
+                </div>
+            `).join('');
+            renderSettingsSpecialDays();
+            const m = document.getElementById('settingsModal');
+            m.classList.remove('hidden'); m.classList.add('flex');
+        }
+
+        // ============================================================
+        // 9. INITIALIZATION & EVENT BINDINGS
+        // ============================================================
+        function bindModalClose(id, btnId) {
+            const m = document.getElementById(id);
+            if (btnId) document.getElementById(btnId).addEventListener('click', () => { m.classList.add('hidden'); m.classList.remove('flex'); });
+            m.addEventListener('click', (e) => { if (e.target === m) { m.classList.add('hidden'); m.classList.remove('flex'); } });
+        }
+
+        function initApp() {
+            // Theme init
+            const savedTheme = localStorage.getItem(LS_THEME_KEY) || 'light';
+            document.documentElement.classList.toggle('dark', savedTheme === 'dark');
+            document.getElementById('themeIcon').textContent = savedTheme === 'dark' ? '☀️' : '🌙';
+
+            // Populate month dropdowns
+            const gMonth = document.getElementById('galleryMonthFilter');
+            const wPeriod = document.getElementById('wrappedPeriodSelect');
+            MONTH_NAMES.forEach((name, idx) => {
+                const val = pad2(idx + 1);
+                gMonth.innerHTML += `<option value="${val}">${name}</option>`;
+                wPeriod.innerHTML += `<option value="${val}">${name} 2027</option>`;
+            });
+
+            loadLocalCache();
+
+            // Check ?partner=her or ?partner=him URL parameter
+            const params = new URLSearchParams(window.location.search);
+            const urlPartner = params.get('partner');
+            if (urlPartner === 'her') identityPickRole = 'A';
+            else if (urlPartner === 'him') identityPickRole = 'B';
+
+            renderAll();
+            updateTenPmCountdown();
+            setInterval(() => {
+                updateTenPmCountdown();
+                renderMeetCountdown();
+            }, 1000);
+
+            if (!activeRole) {
+                openIdentityModal('setup');
+            }
+
+            // Header buttons
+            document.getElementById('themeToggleBtn').addEventListener('click', () => {
+                const isDark = document.documentElement.classList.toggle('dark');
+                localStorage.setItem(LS_THEME_KEY, isDark ? 'dark' : 'light');
+                document.getElementById('themeIcon').textContent = isDark ? '☀️' : '🌙';
+            });
+
+            document.getElementById('checkInTodayBtn').addEventListener('click', () => openDayModal(getTodayKey2027()));
+            document.getElementById('switchPartnerBtn').addEventListener('click', () => openIdentityModal('switch'));
+
+            // Identity Modal
+            document.querySelectorAll('.pick-role-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    identityPickRole = btn.dataset.pickRole;
+                    updateIdentityRoleHighlight();
+                });
+            });
+            document.getElementById('confirmIdentityBtn').addEventListener('click', confirmIdentity);
+            document.getElementById('cancelIdentityBtn').addEventListener('click', () => {
+                const m = document.getElementById('identityModal');
+                m.classList.add('hidden'); m.classList.remove('flex');
+            });
+
+            // Day Modal
+            document.getElementById('closeDayModal').addEventListener('click', closeDayModal);
+            document.getElementById('cancelDayModalBtn').addEventListener('click', closeDayModal);
+            document.getElementById('saveDayBtn').addEventListener('click', saveActiveDay);
+            document.getElementById('clearMoodABtn').addEventListener('click', () => {
+                if (activeRole === 'A') { draftMoodA = null; renderModalMoodControls(); }
+            });
+            document.getElementById('clearMoodBBtn').addEventListener('click', () => {
+                if (activeRole === 'B') { draftMoodB = null; renderModalMoodControls(); }
+            });
+            ['camInputA', 'fileInputA'].forEach(function (id) {
+                const el = document.getElementById(id);
+                if (el) el.addEventListener('change', function (e) { handlePhotoSelected('A', e.target.files[0]); });
+            });
+            ['camInputB', 'fileInputB'].forEach(function (id) {
+                const el = document.getElementById(id);
+                if (el) el.addEventListener('change', function (e) { handlePhotoSelected('B', e.target.files[0]); });
+            });
+            document.getElementById('removePhotoABtn').addEventListener('click', () => { if (activeRole === 'A') { draftPhotoHer = null; renderDualPhotoSlots(); } });
+            document.getElementById('removePhotoBBtn').addEventListener('click', () => { if (activeRole === 'B') { draftPhotoHim = null; renderDualPhotoSlots(); } });
+
+            // Next Meet Modal
+            document.getElementById('openMeetModalBtn').addEventListener('click', () => {
+                document.getElementById('meetDateInput').value = settings.nextMeetDate || '';
+                document.getElementById('meetTimeInput').value = settings.nextMeetTime || '';
+                document.getElementById('meetNoteInput').value = settings.nextMeetNote || '';
+                const m = document.getElementById('meetModal');
+                m.classList.remove('hidden'); m.classList.add('flex');
+            });
+            document.getElementById('saveMeetBtn').addEventListener('click', () => {
+                settings.nextMeetDate = document.getElementById('meetDateInput').value;
+                settings.nextMeetTime = document.getElementById('meetTimeInput').value;
+                settings.nextMeetNote = document.getElementById('meetNoteInput').value.trim();
+                lastCelebratedMeet = null;
+                persistLocalCache();
+                renderAll();
+                if (driveAccessToken && driveFolderId) syncJsonWithDrive('push');
+                document.getElementById('meetModal').classList.add('hidden');
+                document.getElementById('meetModal').classList.remove('flex');
+                showToast('Next meet countdown updated ✈️');
+            });
+            document.getElementById('clearMeetBtn').addEventListener('click', () => {
+                settings.nextMeetDate = ''; settings.nextMeetTime = ''; settings.nextMeetNote = '';
+                persistLocalCache(); renderAll();
+                if (driveAccessToken && driveFolderId) syncJsonWithDrive('push');
+                document.getElementById('meetModal').classList.add('hidden');
+                document.getElementById('meetModal').classList.remove('flex');
+            });
+
+            // Drive Modal
+            document.getElementById('openDriveBtn').addEventListener('click', () => {
+                document.getElementById('driveClientIdInput').value = driveClientId;
+                document.getElementById('driveFolderIdInput').value = driveFolderId;
+                updateDriveStatusUI(driveAccessToken ? 'connected' : 'disconnected');
+                const m = document.getElementById('driveModal');
+                m.classList.remove('hidden'); m.classList.add('flex');
+            });
+            document.getElementById('driveSignInBtn').addEventListener('click', signInWithGoogleDrive);
+            document.getElementById('driveSignOutBtn').addEventListener('click', signOutGoogleDrive);
+            document.getElementById('driveSyncNowBtn').addEventListener('click', () => syncJsonWithDrive('both'));
+
+            // Gallery & Lightbox
+            document.getElementById('openGalleryBtn').addEventListener('click', () => {
+                renderGallery();
+                const m = document.getElementById('galleryModal');
+                m.classList.remove('hidden'); m.classList.add('flex');
+            });
+            document.getElementById('galleryOwnerFilter').addEventListener('change', renderGallery);
+            document.getElementById('galleryMonthFilter').addEventListener('change', renderGallery);
+
+            // Wrapped
+            document.getElementById('openWrappedBtn').addEventListener('click', () => {
+                renderWrapped();
+                const m = document.getElementById('wrappedModal');
+                m.classList.remove('hidden'); m.classList.add('flex');
+            });
+            document.getElementById('wrappedPeriodSelect').addEventListener('change', renderWrapped);
+            document.getElementById('downloadWrappedBtn').addEventListener('click', downloadWrappedPng);
+
+            // Share Links
+            document.getElementById('openShareBtn').addEventListener('click', openShareModal);
+            document.querySelectorAll('.copy-link-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const input = document.getElementById(btn.dataset.copyTarget);
+                    input.select();
+                    document.execCommand('copy');
+                    showToast('Link copied for WhatsApp ✓');
+                });
+            });
+
+            // Export & Backup
+            document.getElementById('openExportBtn').addEventListener('click', () => {
+                const m = document.getElementById('exportModal');
+                m.classList.remove('hidden'); m.classList.add('flex');
+            });
+            document.getElementById('exportPosterBtn').addEventListener('click', exportPosterPng);
+            document.getElementById('exportJsonBtn').addEventListener('click', exportJsonBackup);
+            document.getElementById('importJsonInput').addEventListener('change', e => {
+                if (e.target.files[0]) importJsonBackup(e.target.files[0]);
+            });
+
+            // Settings
+            document.getElementById('openSettingsBtn').addEventListener('click', openSettingsModal);
+            document.getElementById('addSpecialDayBtn').addEventListener('click', () => {
+                const d = document.getElementById('newSpecialDate').value;
+                const l = document.getElementById('newSpecialLabel').value.trim();
+                if (!d || !l) return;
+                settings.specialDays[d] = l;
+                document.getElementById('newSpecialLabel').value = '';
+                renderSettingsSpecialDays();
+            });
+            document.getElementById('saveSettingsBtn').addEventListener('click', () => {
+                settings.nameA = document.getElementById('setNameA').value.trim() || 'Her';
+                settings.nameB = document.getElementById('setNameB').value.trim() || 'Him';
+                document.querySelectorAll('[data-mood-label]').forEach(inp => {
+                    settings.moodLabels[inp.dataset.moodLabel] = inp.value.trim() || inp.dataset.moodLabel;
+                });
+                persistLocalCache();
+                renderAll();
+                if (driveAccessToken && driveFolderId) syncJsonWithDrive('push');
+                document.getElementById('settingsModal').classList.add('hidden');
+                document.getElementById('settingsModal').classList.remove('flex');
+                showToast('Settings saved ✓');
+            });
+
+            // Close bindings
+            bindModalClose('meetModal', 'closeMeetModal');
+            bindModalClose('driveModal', 'closeDriveModal');
+            bindModalClose('galleryModal', 'closeGalleryModal');
+            bindModalClose('lightboxModal', 'closeLightboxBtn');
+            bindModalClose('wrappedModal', 'closeWrappedModal');
+            bindModalClose('shareModal', 'closeShareModal');
+            bindModalClose('exportModal', 'closeExportModal');
+            bindModalClose('settingsModal', 'closeSettingsModal');
+        }
+
+        window.addEventListener('load', initApp);
+    </script>
+</body>
+</html>
